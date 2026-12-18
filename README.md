@@ -1,0 +1,87 @@
+# k8s-onprem
+
+A highly available Kubernetes cluster on Proxmox: **3 control-plane and 3 worker nodes**. It's built from an Ubuntu automation host with Terraform and Ansible.
+Step 2, which is planned, adds sign-in through Microsoft Entra ID (OIDC) and namespace RBAC.
+
+## Architecture
+
+| VM ID | Name | IP (default) | Role | vCPU | RAM | Disk |
+|---|---|---|---|---|---|---|
+| 10111 | k8s-master-01 | 192.168.1.111 | control plane + etcd | 2 | 2 GB | 15 GB |
+| 10112 | k8s-master-02 | 192.168.1.112 | control plane + etcd | 2 | 2 GB | 15 GB |
+| 10113 | k8s-master-03 | 192.168.1.113 | control plane + etcd | 2 | 2 GB | 15 GB |
+| 10121 | k8s-worker-01 | 192.168.1.121 | worker | 2 | 2 GB | 15 GB |
+| 10122 | k8s-worker-02 | 192.168.1.122 | worker | 2 | 2 GB | 15 GB |
+| 10123 | k8s-worker-03 | 192.168.1.123 | worker | 2 | 2 GB | 15 GB |
+| – | API VIP | 192.168.1.110 | kube-vip (ARP), `:6443` | | | |
+
+**Total: 12 vCPU, 12 GB RAM, 90 GB disk.** kubeadm won't run a control plane on less than 2 vCPU and about 1.7 GB of RAM.
+
+| Component | Choice |
+|---|---|
+| OS image | Ubuntu 24.04 LTS cloud image, downloaded to Proxmox by Terraform |
+| Provisioning | Terraform `bpg/proxmox`, cloud-init for IP, user and SSH key |
+| Kubernetes | kubeadm v1.37 (stacked etcd) |
+| Container runtime | containerd 2.4 + runc |
+| API high availability | kube-vip static pods holding a VIP |
+| CNI | Calico 3.33 (operator), pod CIDR `10.244.0.0/16` |
+| API certificate SANs | VIP, master IPs and names, `k8s.zoroto.net` (ready for step 2) |
+
+## Prerequisites
+
+* Proxmox VE 8.x at `https://192.168.1.250:8006`, with:
+  * a storage pool with **ISO image** content enabled (default `local`), which holds the cloud image
+  * a storage pool for VM disks (default `local-lvm`)
+  * SSH enabled for root. Terraform needs it to import the image as a VM disk.
+* An Ubuntu automation host (`ansible@192.168.88.x`) that can reach Proxmox and the VM subnet, and that has internet access.
+* 7 free IPs in the VM subnet: 6 for the nodes and 1 for the VIP.
+
+## Usage (on the Ubuntu host)
+
+```bash
+# 1. Get the code
+git clone https://github.com/tspenchev000/k8s-onprem.git && cd k8s-onprem
+
+# 2. Install the tools (terraform, ansible, kubectl, helm) and create an SSH key if there is none
+bash scripts/setup-ubuntu.sh
+
+# 3. Proxmox credentials. Keep the file outside the repo.
+cp scripts/proxmox.env.example ~/.proxmox.env && chmod 600 ~/.proxmox.env
+vi ~/.proxmox.env
+source ~/.proxmox.env
+
+# 4. Network and storage settings
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars
+vi terraform/terraform.tfvars        # node name, storage pools, bridge, subnet, gateway, VIP
+
+# 5. Build everything (about 10–15 min)
+bash scripts/deploy.sh               # or: deploy.sh infra  /  deploy.sh k8s
+
+# 6. Use the cluster
+export KUBECONFIG=$PWD/kubeconfig/admin.conf
+kubectl get nodes -o wide
+kubectl get pods -A
+```
+
+`deploy.sh k8s` can be re-run safely: nodes that are already initialised or joined are skipped.
+To tear everything down, run `bash scripts/destroy.sh`.
+
+## Repository layout
+
+```
+terraform/   Proxmox VMs (cloud image download, 6 VMs, cloud-init) and generation of the Ansible inventory
+ansible/     site.yml: node prep (common), kubeadm init/join + kube-vip + Calico (control_plane), workers
+scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, proxmox.env.example
+```
+
+## Troubleshooting
+
+* **Terraform fails with an SSH error on the disk import.** Check that `PROXMOX_VE_SSH_USERNAME`/`PROXMOX_VE_SSH_PASSWORD` are set, and that `ssh root@192.168.1.250` works from the Ubuntu host.
+* **Ansible can't reach the VMs.** The Ubuntu host (192.168.88.x) needs a route to the VM subnet. Run `ssh ansible@192.168.1.111` to test.
+* **The VIP doesn't answer.** Run `kubectl -n kube-system logs kube-vip-k8s-master-01`. The VIP must be in the same L2 segment as the masters.
+* Console login: every VM has a serial console. On Proxmox, run `qm terminal 10111`.
+
+## Roadmap
+
+- [x] Step 1: HA cluster on Proxmox
+- [ ] Step 2: Entra ID OIDC sign-in (`k8s.zoroto.net`, Let's Encrypt). `SG-K8S-PROJECT-A-RO` gets read-only access to the `project-a` namespace.

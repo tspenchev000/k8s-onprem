@@ -1,0 +1,22 @@
+---
+- name: Already joined?
+  ansible.builtin.stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: kubelet_conf
+
+- name: Join as control-plane node
+  ansible.builtin.command: >-
+    {{ hostvars[groups['masters'][0]].join_command }}
+    --control-plane
+    --certificate-key {{ hostvars[groups['masters'][0]].certificate_key }}
+    --apiserver-advertise-address {{ ansible_host }}
+  when: not kubelet_conf.stat.exists
+
+# After join, so admin.conf exists (a missing hostPath would become a directory).
+- name: kube-vip
+  ansible.builtin.include_tasks: kube-vip.yml
+  vars:
+    kube_vip_kubeconfig: admin.conf
+
+- name: kubeconfig for root and {{ ansible_user }}
+  ansible.builtin.include_tasks: kubeconfig.yml

@@ -1,0 +1,23 @@
+---
+# Kubernetes package repo minor version (pkgs.k8s.io/core:/stable:/<minor>)
+k8s_minor: "v1.37"
+
+containerd_version: "2.4.3"
+runc_version: "1.6.1"
+kube_vip_version: "v1.3.2"
+calico_version: "v3.33.1"
+
+cluster_name: "onprem"
+api_port: 6443
+
+# Must not overlap with your LAN (Calico's default 192.168.0.0/16 would!)
+pod_cidr: "10.244.0.0/16"
+service_cidr: "10.96.0.0/12"
+
+# Extra names in the API server certificate - k8s.zoroto.net is added now so
+# the cluster is ready for external access / Entra OIDC (step 2) without re-issuing certs.
+api_extra_sans:
+  - k8s.zoroto.net
+
+# Where admin kubeconfig is copied on the automation host
+local_kubeconfig: "{{ playbook_dir }}/../kubeconfig/admin.conf"

@@ -1,0 +1,30 @@
+---
+# Generates the kube-vip static pod (ARP mode, leader election) holding the API VIP.
+# kube_vip_kubeconfig: admin.conf normally; super-admin.conf while bootstrapping the
+# first node (kubeadm >= 1.29 creates admin.conf RBAC only after the API is up).
+- name: Pull kube-vip image
+  ansible.builtin.command: "/usr/local/bin/ctr -n k8s.io image pull ghcr.io/kube-vip/kube-vip:{{ kube_vip_version }}"
+  changed_when: false
+
+- name: Render kube-vip manifest
+  ansible.builtin.command: >-
+    /usr/local/bin/ctr -n k8s.io run --rm --net-host
+    ghcr.io/kube-vip/kube-vip:{{ kube_vip_version }} kube-vip-gen-{{ 99999 | random }}
+    /kube-vip manifest pod
+    --interface {{ ansible_default_ipv4.interface }}
+    --address {{ api_vip }}
+    --controlplane --arp --leaderElection
+  register: kube_vip_manifest
+  changed_when: false
+
+- name: Manifests dir
+  ansible.builtin.file:
+    path: /etc/kubernetes/manifests
+    state: directory
+    mode: "0755"
+
+- name: Install kube-vip static pod
+  ansible.builtin.copy:
+    dest: /etc/kubernetes/manifests/kube-vip.yaml
+    content: "{{ kube_vip_manifest.stdout | replace('/etc/kubernetes/admin.conf', '/etc/kubernetes/' ~ kube_vip_kubeconfig) }}\n"
+    mode: "0600"

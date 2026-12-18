@@ -1,0 +1,27 @@
+# Copy to terraform.tfvars and adjust to your environment.
+# Everything here has a default in variables.tf; only override what differs.
+
+proxmox_node        = "pve"
+proxmox_ssh_address = "192.168.1.250"
+vm_datastore        = "local-lvm"
+image_datastore     = "local"
+
+bridge       = "vmbr0"
+# vlan_id    = 20
+network_cidr = "192.168.1.0/24"
+gateway      = "192.168.1.1"
+dns_servers  = ["192.168.1.1", "1.1.1.1"]
+api_vip_host = 110 # -> 192.168.1.110 (kube-apiserver VIP, must be free)
+
+# VM IDs 10111-10113 / 10121-10123 -> IPs .111-.113 / .121-.123
+# masters = { "k8s-master-01" = { vmid = 10111, ip_host = 111 }, ... }
+
+master_cores     = 2
+master_memory_mb = 2048
+master_disk_gb   = 15
+worker_cores     = 2
+worker_memory_mb = 2048
+worker_disk_gb   = 15 # 6 x 15 GB = 90 GB total
+
+vm_user             = "ansible"
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"

@@ -1,0 +1,15 @@
+# Terraform
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars
+terraform/.terraform.lock.hcl.bak
+crash.log
+
+# Generated
+ansible/inventory/hosts.ini
+kubeconfig/
+
+# Secrets
+*.env
+!*.env.example

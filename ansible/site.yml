@@ -1,0 +1,49 @@
+---
+# Full cluster build: node prep -> first control plane -> other control planes -> workers
+- name: Prepare all nodes
+  hosts: k8s
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 600
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+      failed_when: false
+    - name: Gather facts
+      ansible.builtin.setup:
+  roles:
+    - common
+
+- name: Initialise first control-plane node
+  hosts: masters[0]
+  become: true
+  tasks:
+    - ansible.builtin.include_role:
+        name: control_plane
+        tasks_from: init.yml
+
+- name: Join remaining control-plane nodes
+  hosts: masters[1:]
+  become: true
+  serial: 1
+  tasks:
+    - ansible.builtin.include_role:
+        name: control_plane
+        tasks_from: join.yml
+
+- name: Join workers
+  hosts: workers
+  become: true
+  roles:
+    - worker
+
+- name: Finalise
+  hosts: masters[0]
+  become: true
+  tasks:
+    - ansible.builtin.include_role:
+        name: control_plane
+        tasks_from: finalize.yml
