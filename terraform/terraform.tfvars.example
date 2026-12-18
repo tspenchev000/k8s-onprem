@@ -18,10 +18,10 @@ api_vip_host = 110 # -> 192.168.1.110 (kube-apiserver VIP, must be free)
 
 master_cores     = 2
 master_memory_mb = 2048
-master_disk_gb   = 15
-worker_cores     = 2
-worker_memory_mb = 2048
-worker_disk_gb   = 15 # 6 x 15 GB = 90 GB total
+master_disk_gb   = 50
+worker_cores     = 4
+worker_memory_mb = 4096
+worker_disk_gb   = 50 # 6 x 50 GB = 300 GB total (thin-provisioned on local-lvm)
 
 vm_user             = "ansible"
 ssh_public_key_path = "~/.ssh/id_ed25519.pub"

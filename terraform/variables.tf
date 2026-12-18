@@ -106,20 +106,20 @@ variable "master_memory_mb" {
 }
 variable "master_disk_gb" {
   type    = number
-  default = 15
+  default = 50
 }
 
 variable "worker_cores" {
   type    = number
-  default = 2
+  default = 4
 }
 variable "worker_memory_mb" {
   type    = number
-  default = 2048
+  default = 4096
 }
 variable "worker_disk_gb" {
   type    = number
-  default = 15
+  default = 50
 }
 
 # ---------- Access ----------

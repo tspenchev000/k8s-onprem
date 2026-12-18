@@ -7,15 +7,15 @@ Step 2, which is planned, adds sign-in through Microsoft Entra ID (OIDC) and nam
 
 | VM ID | Name | IP (default) | Role | vCPU | RAM | Disk |
 |---|---|---|---|---|---|---|
-| 10111 | k8s-master-01 | 192.168.1.111 | control plane + etcd | 2 | 2 GB | 15 GB |
-| 10112 | k8s-master-02 | 192.168.1.112 | control plane + etcd | 2 | 2 GB | 15 GB |
-| 10113 | k8s-master-03 | 192.168.1.113 | control plane + etcd | 2 | 2 GB | 15 GB |
-| 10121 | k8s-worker-01 | 192.168.1.121 | worker | 2 | 2 GB | 15 GB |
-| 10122 | k8s-worker-02 | 192.168.1.122 | worker | 2 | 2 GB | 15 GB |
-| 10123 | k8s-worker-03 | 192.168.1.123 | worker | 2 | 2 GB | 15 GB |
+| 10111 | k8s-master-01 | 192.168.1.111 | control plane + etcd | 2 | 2 GB | 50 GB |
+| 10112 | k8s-master-02 | 192.168.1.112 | control plane + etcd | 2 | 2 GB | 50 GB |
+| 10113 | k8s-master-03 | 192.168.1.113 | control plane + etcd | 2 | 2 GB | 50 GB |
+| 10121 | k8s-worker-01 | 192.168.1.121 | worker | 4 | 4 GB | 50 GB |
+| 10122 | k8s-worker-02 | 192.168.1.122 | worker | 4 | 4 GB | 50 GB |
+| 10123 | k8s-worker-03 | 192.168.1.123 | worker | 4 | 4 GB | 50 GB |
 | – | API VIP | 192.168.1.110 | kube-vip (ARP), `:6443` | | | |
 
-**Total: 12 vCPU, 12 GB RAM, 90 GB disk.** kubeadm won't run a control plane on less than 2 vCPU and about 1.7 GB of RAM.
+**Total: 18 vCPU, 18 GB RAM, 300 GB disk** (thin-provisioned, so actual usage starts much lower). kubeadm won't run a control plane on less than 2 vCPU and about 1.7 GB of RAM.
 
 | Component | Choice |
 |---|---|
