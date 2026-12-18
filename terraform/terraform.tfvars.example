@@ -3,8 +3,10 @@
 
 proxmox_node        = "pve"
 proxmox_ssh_address = "192.168.1.250"
-vm_datastore        = "local-lvm"
-image_datastore     = "local"
+image_datastore     = "local" # needs 'ISO image' content
+
+# Spread round-robin per role: master-01/worker-01 -> disk-sdb, -02 -> disk-sdc, -03 -> disk-sdd
+vm_datastores = ["disk-sdb", "disk-sdc", "disk-sdd"]
 
 bridge       = "vmbr0"
 # vlan_id    = 20
@@ -17,11 +19,11 @@ api_vip_host = 110 # -> 192.168.1.110 (kube-apiserver VIP, must be free)
 # masters = { "k8s-master-01" = { vmid = 10111, ip_host = 111 }, ... }
 
 master_cores     = 2
-master_memory_mb = 2048
+master_memory_mb = 4096
 master_disk_gb   = 50
 worker_cores     = 4
 worker_memory_mb = 4096
-worker_disk_gb   = 50 # 6 x 50 GB = 300 GB total (thin-provisioned on local-lvm)
+worker_disk_gb   = 50 # 6 x 50 GB = 300 GB total, 100 GB per disk-sd*
 
 vm_user             = "ansible"
 ssh_public_key_path = "~/.ssh/id_ed25519.pub"

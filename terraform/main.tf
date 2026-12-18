@@ -3,24 +3,26 @@ locals {
   api_vip = cidrhost(var.network_cidr, var.api_vip_host)
 
   masters = {
-    for name, n in var.masters : name => {
-      vmid   = n.vmid
-      ip     = cidrhost(var.network_cidr, n.ip_host)
-      role   = "master"
-      cores  = var.master_cores
-      memory = var.master_memory_mb
-      disk   = var.master_disk_gb
+    for i, name in keys(var.masters) : name => {
+      vmid      = var.masters[name].vmid
+      ip        = cidrhost(var.network_cidr, var.masters[name].ip_host)
+      datastore = var.vm_datastores[i % length(var.vm_datastores)]
+      role      = "master"
+      cores     = var.master_cores
+      memory    = var.master_memory_mb
+      disk      = var.master_disk_gb
     }
   }
 
   workers = {
-    for name, n in var.workers : name => {
-      vmid   = n.vmid
-      ip     = cidrhost(var.network_cidr, n.ip_host)
-      role   = "worker"
-      cores  = var.worker_cores
-      memory = var.worker_memory_mb
-      disk   = var.worker_disk_gb
+    for i, name in keys(var.workers) : name => {
+      vmid      = var.workers[name].vmid
+      ip        = cidrhost(var.network_cidr, var.workers[name].ip_host)
+      datastore = var.vm_datastores[i % length(var.vm_datastores)]
+      role      = "worker"
+      cores     = var.worker_cores
+      memory    = var.worker_memory_mb
+      disk      = var.worker_disk_gb
     }
   }
 
@@ -68,7 +70,7 @@ resource "proxmox_virtual_environment_vm" "node" {
   }
 
   disk {
-    datastore_id = var.vm_datastore
+    datastore_id = each.value.datastore
     file_id      = proxmox_download_file.ubuntu.id
     interface    = "scsi0"
     size         = each.value.disk
@@ -90,7 +92,7 @@ resource "proxmox_virtual_environment_vm" "node" {
   serial_device {}
 
   initialization {
-    datastore_id = var.vm_datastore
+    datastore_id = each.value.datastore
 
     ip_config {
       ipv4 {

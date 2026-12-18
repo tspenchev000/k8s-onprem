@@ -11,10 +11,10 @@ variable "proxmox_ssh_address" {
   default     = "192.168.1.250"
 }
 
-variable "vm_datastore" {
-  description = "Storage for VM disks and cloud-init drives (e.g. local-lvm, local-zfs)"
-  type        = string
-  default     = "local-lvm"
+variable "vm_datastores" {
+  description = "Storages for VM disks + cloud-init drives. Nodes are spread round-robin per role (master-01 -> [0], master-02 -> [1], ...), so each etcd member gets its own disk."
+  type        = list(string)
+  default     = ["disk-sdb", "disk-sdc", "disk-sdd"]
 }
 
 variable "image_datastore" {
@@ -102,7 +102,7 @@ variable "master_cores" {
 }
 variable "master_memory_mb" {
   type    = number
-  default = 2048
+  default = 4096
 }
 variable "master_disk_gb" {
   type    = number

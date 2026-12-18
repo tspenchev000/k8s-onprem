@@ -5,17 +5,17 @@ Step 2, which is planned, adds sign-in through Microsoft Entra ID (OIDC) and nam
 
 ## Architecture
 
-| VM ID | Name | IP (default) | Role | vCPU | RAM | Disk |
-|---|---|---|---|---|---|---|
-| 10111 | k8s-master-01 | 192.168.1.111 | control plane + etcd | 2 | 2 GB | 50 GB |
-| 10112 | k8s-master-02 | 192.168.1.112 | control plane + etcd | 2 | 2 GB | 50 GB |
-| 10113 | k8s-master-03 | 192.168.1.113 | control plane + etcd | 2 | 2 GB | 50 GB |
-| 10121 | k8s-worker-01 | 192.168.1.121 | worker | 4 | 4 GB | 50 GB |
-| 10122 | k8s-worker-02 | 192.168.1.122 | worker | 4 | 4 GB | 50 GB |
-| 10123 | k8s-worker-03 | 192.168.1.123 | worker | 4 | 4 GB | 50 GB |
-| – | API VIP | 192.168.1.110 | kube-vip (ARP), `:6443` | | | |
+| VM ID | Name | IP (default) | Role | vCPU | RAM | Disk | Storage |
+|---|---|---|---|---|---|---|---|
+| 10111 | k8s-master-01 | 192.168.1.111 | control plane + etcd | 2 | 4 GB | 50 GB | disk-sdb |
+| 10112 | k8s-master-02 | 192.168.1.112 | control plane + etcd | 2 | 4 GB | 50 GB | disk-sdc |
+| 10113 | k8s-master-03 | 192.168.1.113 | control plane + etcd | 2 | 4 GB | 50 GB | disk-sdd |
+| 10121 | k8s-worker-01 | 192.168.1.121 | worker | 4 | 4 GB | 50 GB | disk-sdb |
+| 10122 | k8s-worker-02 | 192.168.1.122 | worker | 4 | 4 GB | 50 GB | disk-sdc |
+| 10123 | k8s-worker-03 | 192.168.1.123 | worker | 4 | 4 GB | 50 GB | disk-sdd |
+| – | API VIP | 192.168.1.110 | kube-vip (ARP), `:6443` | | | | |
 
-**Total: 18 vCPU, 18 GB RAM, 300 GB disk** (thin-provisioned, so actual usage starts much lower). kubeadm won't run a control plane on less than 2 vCPU and about 1.7 GB of RAM.
+**Total: 18 vCPU, 24 GB RAM, 300 GB disk** (100 GB on each of `disk-sdb`, `disk-sdc`, `disk-sdd`). Each etcd member sits on its own physical disk. kubeadm won't run a control plane on less than 2 vCPU and about 1.7 GB of RAM.
 
 | Component | Choice |
 |---|---|
@@ -31,7 +31,7 @@ Step 2, which is planned, adds sign-in through Microsoft Entra ID (OIDC) and nam
 
 * Proxmox VE 8.x at `https://192.168.1.250:8006`, with:
   * a storage pool with **ISO image** content enabled (default `local`), which holds the cloud image
-  * a storage pool for VM disks (default `local-lvm`)
+  * storage pools `disk-sdb`, `disk-sdc`, `disk-sdd` for VM disks (with *Disk image* content enabled)
   * SSH enabled for root. Terraform needs it to import the image as a VM disk.
 * An Ubuntu automation host (`ansible@192.168.88.x`) that can reach Proxmox and the VM subnet, and that has internet access.
 * 7 free IPs in the VM subnet: 6 for the nodes and 1 for the VIP.
@@ -52,7 +52,7 @@ source ~/.proxmox.env
 
 # 4. Network and storage settings
 cp terraform/terraform.tfvars.example terraform/terraform.tfvars
-vi terraform/terraform.tfvars        # node name, storage pools, bridge, subnet, gateway, VIP
+vi terraform/terraform.tfvars        # only if you differ from the defaults
 
 # 5. Build everything (about 10–15 min)
 bash scripts/deploy.sh               # or: deploy.sh infra  /  deploy.sh k8s
