@@ -54,7 +54,7 @@ variable "gateway" {
 
 variable "dns_servers" {
   type    = list(string)
-  default = ["192.168.9.1", "1.1.1.1"]
+  default = ["192.168.9.5"]
 }
 
 variable "dns_domain" {
