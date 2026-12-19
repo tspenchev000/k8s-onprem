@@ -5,21 +5,33 @@
   vars:
     kube_vip_kubeconfig: admin.conf
 
+# The switch restarts kube-vip, so the VIP can drop for a moment: retry everything below.
 - name: Label workers
   ansible.builtin.command: "kubectl label node {{ item }} node-role.kubernetes.io/worker= --overwrite"
   environment: { KUBECONFIG: /etc/kubernetes/admin.conf }
   loop: "{{ groups['workers'] }}"
+  register: label_worker
+  until: label_worker.rc == 0
+  retries: 24
+  delay: 5
   changed_when: false
 
 - name: Wait for all nodes Ready
   ansible.builtin.command: kubectl wait --for=condition=Ready nodes --all --timeout=600s
   environment: { KUBECONFIG: /etc/kubernetes/admin.conf }
+  register: nodes_ready
+  until: nodes_ready.rc == 0
+  retries: 3
+  delay: 10
   changed_when: false
 
 - name: Cluster state
   ansible.builtin.command: kubectl get nodes -o wide
   environment: { KUBECONFIG: /etc/kubernetes/admin.conf }
   register: nodes
+  until: nodes.rc == 0
+  retries: 12
+  delay: 5
   changed_when: false
 
 - ansible.builtin.debug:
