@@ -68,13 +68,13 @@ To tear everything down, run `bash scripts/destroy.sh`.
 
 ## Entra ID sign-in (step 2)
 
-1. Run `bash scripts/entra-setup.sh` where the Azure CLI is signed in to the tenant. It creates the app registration and the group `SG-K8S-PROJECT-A-RO`, and prints three IDs.
+1. Run `bash scripts/entra-setup.sh` where the Azure CLI is signed in to the tenant. It creates the app registration and the groups `SG-K8S-PROJECT-A-RO` and `SG-K8S-PROJECT-A-RW`, and prints four IDs.
 2. Put the IDs in `ansible/inventory/group_vars/all.yml`.
 3. Run `bash scripts/deploy.sh entra`. It restarts the API servers one at a time.
 4. Point `k8s.zoroto.net` at the API: internally to the VIP, externally to the firewall, which forwards TCP 6443 to the VIP **without TLS inspection**. The kubeconfig trusts the cluster CA, so no Let's Encrypt certificate is needed for the API.
 5. Give users `kubeconfig/entra-user.conf` (it holds no credentials). They need `kubectl` and the [oidc-login plugin](https://github.com/int128/kubelogin).
 
-Members of `SG-K8S-PROJECT-A-RO` can read `project-a`, except Secrets. Everyone else in the tenant can sign in but has no access. `admin.conf` keeps working if Entra is down.
+Members of `SG-K8S-PROJECT-A-RO` can read `project-a`, except Secrets. Members of `SG-K8S-PROJECT-A-RW` can also deploy, change and delete workloads there, and read Secrets. Everyone else in the tenant can sign in but has no access. `admin.conf` keeps working if Entra is down.
 
 The sign-in page is always `login.microsoftonline.com`; a custom domain can only be used for usernames (`user@entra.zoroto.net`).
 
@@ -97,4 +97,4 @@ scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, proxmox.env
 ## Roadmap
 
 - [x] Step 1: HA cluster on Proxmox
-- [ ] Step 2: Entra ID OIDC sign-in (`k8s.zoroto.net`). `SG-K8S-PROJECT-A-RO` gets read-only access to the `project-a` namespace.
+- [ ] Step 2: Entra ID OIDC sign-in (`k8s.zoroto.net`). `SG-K8S-PROJECT-A-RO` gets read-only and `SG-K8S-PROJECT-A-RW` gets edit access to the `project-a` namespace.

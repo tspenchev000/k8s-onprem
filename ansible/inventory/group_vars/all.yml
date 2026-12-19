@@ -23,10 +23,11 @@ api_extra_sans:
 local_kubeconfig: "{{ playbook_dir }}/../kubeconfig/admin.conf"
 
 # ---------- Step 2: Entra ID sign-in ----------
-# Not secrets. scripts/entra-setup.sh prints the three IDs; leave empty to keep Entra off.
+# Not secrets. scripts/entra-setup.sh prints the IDs; leave empty to keep Entra off.
 entra_tenant_id: "6bdc6f41-2865-4741-93ea-846f6238611b"
 entra_client_id: "c52b29b7-f055-4f34-bd07-eec0e02abb1a"
 entra_project_a_ro_group_id: "64af3c08-31f3-4303-a8ba-723cbbca6c4e" # object ID of SG-K8S-PROJECT-A-RO
+entra_project_a_rw_group_id: "" # object ID of SG-K8S-PROJECT-A-RW; empty = no RW binding
 entra_enabled: "{{ entra_tenant_id | length > 0 }}"
 # Fixed by Microsoft: workforce tenants can't use a custom domain as the issuer.
 entra_issuer: "https://login.microsoftonline.com/{{ entra_tenant_id }}/v2.0"
