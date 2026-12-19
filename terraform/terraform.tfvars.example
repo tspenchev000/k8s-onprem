@@ -9,11 +9,11 @@ image_datastore     = "local" # needs 'ISO image' content
 vm_datastores = ["disk-sdb", "disk-sdc", "disk-sdd"]
 
 bridge       = "vmbr0"
-# vlan_id    = 20
-network_cidr = "192.168.1.0/24"
-gateway      = "192.168.1.1"
-dns_servers  = ["192.168.1.1", "1.1.1.1"]
-api_vip_host = 110 # -> 192.168.1.110 (kube-apiserver VIP, must be free)
+vlan_id      = 509
+network_cidr = "192.168.9.0/24"
+gateway      = "192.168.9.1"
+dns_servers  = ["192.168.9.1", "1.1.1.1"]
+api_vip_host = 110 # -> 192.168.9.110 (kube-apiserver VIP, must be free)
 
 # VM IDs 10111-10113 / 10121-10123 -> IPs .111-.113 / .121-.123
 # masters = { "k8s-master-01" = { vmid = 10111, ip_host = 111 }, ... }

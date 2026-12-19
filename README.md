@@ -7,13 +7,13 @@ Step 2, which is planned, adds sign-in through Microsoft Entra ID (OIDC) and nam
 
 | VM ID | Name | IP (default) | Role | vCPU | RAM | Disk | Storage |
 |---|---|---|---|---|---|---|---|
-| 10111 | k8s-master-01 | 192.168.1.111 | control plane + etcd | 2 | 4 GB | 50 GB | disk-sdb |
-| 10112 | k8s-master-02 | 192.168.1.112 | control plane + etcd | 2 | 4 GB | 50 GB | disk-sdc |
-| 10113 | k8s-master-03 | 192.168.1.113 | control plane + etcd | 2 | 4 GB | 50 GB | disk-sdd |
-| 10121 | k8s-worker-01 | 192.168.1.121 | worker | 4 | 4 GB | 50 GB | disk-sdb |
-| 10122 | k8s-worker-02 | 192.168.1.122 | worker | 4 | 4 GB | 50 GB | disk-sdc |
-| 10123 | k8s-worker-03 | 192.168.1.123 | worker | 4 | 4 GB | 50 GB | disk-sdd |
-| – | API VIP | 192.168.1.110 | kube-vip (ARP), `:6443` | | | | |
+| 10111 | k8s-master-01 | 192.168.9.111 | control plane + etcd | 2 | 4 GB | 50 GB | disk-sdb |
+| 10112 | k8s-master-02 | 192.168.9.112 | control plane + etcd | 2 | 4 GB | 50 GB | disk-sdc |
+| 10113 | k8s-master-03 | 192.168.9.113 | control plane + etcd | 2 | 4 GB | 50 GB | disk-sdd |
+| 10121 | k8s-worker-01 | 192.168.9.121 | worker | 4 | 4 GB | 50 GB | disk-sdb |
+| 10122 | k8s-worker-02 | 192.168.9.122 | worker | 4 | 4 GB | 50 GB | disk-sdc |
+| 10123 | k8s-worker-03 | 192.168.9.123 | worker | 4 | 4 GB | 50 GB | disk-sdd |
+| – | API VIP | 192.168.9.110 | kube-vip (ARP), `:6443` | | | | |
 
 **Total: 18 vCPU, 24 GB RAM, 300 GB disk** (100 GB on each of `disk-sdb`, `disk-sdc`, `disk-sdd`). Each etcd member sits on its own physical disk. kubeadm won't run a control plane on less than 2 vCPU and about 1.7 GB of RAM.
 
@@ -77,7 +77,7 @@ scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, proxmox.env.example
 ## Troubleshooting
 
 * **Terraform fails with an SSH error on the disk import.** Check that `PROXMOX_VE_SSH_USERNAME`/`PROXMOX_VE_SSH_PASSWORD` are set, and that `ssh root@192.168.1.250` works from the Ubuntu host.
-* **Ansible can't reach the VMs.** The Ubuntu host (192.168.88.x) needs a route to the VM subnet. Run `ssh ansible@192.168.1.111` to test.
+* **Ansible can't reach the VMs.** The Ubuntu host (192.168.88.x) needs a route to the VM subnet. Run `ssh ansible@192.168.9.111` to test.
 * **The VIP doesn't answer.** Run `kubectl -n kube-system logs kube-vip-k8s-master-01`. The VIP must be in the same L2 segment as the masters.
 * Console login: every VM has a serial console. On Proxmox, run `qm terminal 10111`.
 

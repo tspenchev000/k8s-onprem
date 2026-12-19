@@ -38,23 +38,23 @@ variable "bridge" {
 variable "vlan_id" {
   description = "VLAN tag for the VMs, null for untagged"
   type        = number
-  default     = null
+  default     = 509
 }
 
 variable "network_cidr" {
   description = "Subnet the VMs live in"
   type        = string
-  default     = "192.168.1.0/24"
+  default     = "192.168.9.0/24"
 }
 
 variable "gateway" {
   type    = string
-  default = "192.168.1.1"
+  default = "192.168.9.1"
 }
 
 variable "dns_servers" {
   type    = list(string)
-  default = ["192.168.1.1", "1.1.1.1"]
+  default = ["192.168.9.1", "1.1.1.1"]
 }
 
 variable "dns_domain" {
