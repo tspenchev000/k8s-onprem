@@ -70,8 +70,8 @@ To tear everything down, run `bash scripts/destroy.sh`.
 
 1. Run `bash scripts/entra-setup.sh` where the Azure CLI is signed in to the tenant. It creates the app registration and the groups `SG-K8S-PROJECT-A-RO` and `SG-K8S-PROJECT-A-RW`, and prints four IDs.
 2. Put the IDs in `ansible/inventory/group_vars/all.yml`.
-3. Put a Let's Encrypt certificate for `k8s.zoroto.net` in `~/k8s-api-tls/` on the Ubuntu host, as `fullchain.pem` and `privkey.pem`.
-4. Run `bash scripts/deploy.sh entra`. It restarts the API servers one at a time. Run it again after each certificate renewal; that doesn't restart them.
+3. On the Ubuntu host, copy `scripts/acme.env.example` to `~/.k8s-acme.env`, fill in your DNS provider, and run `bash scripts/setup-cert-renewal.sh`. It gets the Let's Encrypt certificate for `k8s.zoroto.net` and installs a daily renewal timer.
+4. Run `bash scripts/deploy.sh entra`. It restarts the API servers one at a time. Certificate renewals don't restart them.
 5. Point `k8s.zoroto.net` at the API: internally to the VIP, externally to the firewall, which forwards TCP 6443 to the VIP **without TLS inspection**.
 
 ### For users
@@ -106,7 +106,8 @@ The sign-in page is always `login.microsoftonline.com`; a custom domain can only
 terraform/   Proxmox VMs (cloud image download, 6 VMs, cloud-init) and generation of the Ansible inventory
 ansible/     site.yml: node prep (common), kubeadm init/join + kube-vip + Calico (control_plane), workers
              entra.yml: Entra ID sign-in and project-a RBAC
-scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, proxmox.env.example
+scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-renewal.sh, renew-cert.sh,
+             proxmox.env.example, acme.env.example
 ```
 
 ## Troubleshooting
@@ -115,6 +116,16 @@ scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, proxmox.env
 * **Ansible can't reach the VMs.** The Ubuntu host (192.168.88.x) needs a route to the VM subnet. Run `ssh ansible@192.168.9.111` to test.
 * **The VIP doesn't answer.** Run `kubectl -n kube-system logs kube-vip-k8s-master-01`. The VIP must be in the same L2 segment as the masters.
 * Console login: every VM has a serial console. On Proxmox, run `qm terminal 10111`.
+
+## Certificate renewal
+
+`k8s-cert-renew.timer` runs `scripts/renew-cert.sh` every day. It renews when about a third of the lifetime is left, copies the certificate to the masters and checks that each API server presents it.
+
+```bash
+systemctl list-timers k8s-cert-renew.timer      # next run
+journalctl -u k8s-cert-renew.service -n 50      # last result
+sudo systemctl start k8s-cert-renew.service     # run now
+```
 
 ## Roadmap
 

@@ -35,7 +35,7 @@ entra_issuer: "https://login.microsoftonline.com/{{ entra_tenant_id }}/v2.0"
 api_public_host: k8s.zoroto.net
 entra_api_server: "https://{{ api_public_host }}:{{ api_port }}"
 # Publicly trusted certificate (Let's Encrypt) for api_public_host, read from the automation host.
-# Needed for the kubeconfig download. After a renewal, run "deploy.sh entra" again.
+# Needed for the kubeconfig download. Renewed by scripts/renew-cert.sh, which writes these paths.
 api_tls_enabled: true
 api_tls_cert: "~/k8s-api-tls/fullchain.pem"
 api_tls_key: "~/k8s-api-tls/privkey.pem"

@@ -1,0 +1,31 @@
+---
+# Copy the public API certificate to the masters (run by scripts/renew-cert.sh).
+# kube-apiserver picks the new files up by itself, without a restart.
+- name: Public API certificate
+  hosts: masters
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  tasks:
+    - ansible.builtin.include_role:
+        name: control_plane
+        tasks_from: api-tls-files.yml
+
+    - name: Does this API server use the public certificate yet?
+      ansible.builtin.command: grep -q tls-sni-cert-key /etc/kubernetes/manifests/kube-apiserver.yaml
+      register: sni_enabled
+      changed_when: false
+      failed_when: sni_enabled.rc > 1
+
+    - name: The API server presents the new certificate
+      ansible.builtin.shell: |
+        want="$(openssl x509 -in /etc/kubernetes/sni/tls.crt -noout -fingerprint -sha256)"
+        got="$(openssl s_client -connect {{ ansible_host }}:{{ api_port }} -servername {{ api_public_host }} </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256)"
+        [ -n "$want" ] && [ "$want" = "$got" ]
+      register: served
+      until: served.rc == 0
+      retries: 24
+      delay: 5
+      changed_when: false
+      when: sni_enabled.rc == 0
