@@ -6,7 +6,9 @@ clusters:
   - name: {{ cluster_name }}
     cluster:
       server: {{ entra_api_server }}
+{% if not api_tls_enabled | bool %}
       certificate-authority-data: {{ cluster_ca.content }}
+{% endif %}
 contexts:
   - name: entra@{{ cluster_name }}
     context:

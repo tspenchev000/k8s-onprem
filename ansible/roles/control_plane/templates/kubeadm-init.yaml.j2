@@ -20,12 +20,23 @@ apiServer:
   extraArgs:
     - name: authentication-config
       value: /etc/kubernetes/auth/entra-auth.yaml
+{% if api_tls_enabled | bool %}
+    - name: tls-sni-cert-key
+      value: /etc/kubernetes/sni/tls.crt,/etc/kubernetes/sni/tls.key
+{% endif %}
   extraVolumes:
     - name: auth-config
       hostPath: /etc/kubernetes/auth
       mountPath: /etc/kubernetes/auth
       readOnly: true
       pathType: Directory
+{% if api_tls_enabled | bool %}
+    - name: sni-certs
+      hostPath: /etc/kubernetes/sni
+      mountPath: /etc/kubernetes/sni
+      readOnly: true
+      pathType: Directory
+{% endif %}
 {% endif %}
   certSANs:
     - {{ api_vip }}

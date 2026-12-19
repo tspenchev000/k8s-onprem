@@ -10,6 +10,10 @@
 - name: Authentication config file
   ansible.builtin.include_tasks: entra-auth-file.yml
 
+- name: Public API certificate files
+  ansible.builtin.include_tasks: api-tls-files.yml
+  when: api_tls_enabled | bool
+
 - name: kubeadm version
   ansible.builtin.command: kubeadm version -o short
   register: kubeadm_version
@@ -29,6 +33,7 @@
 - name: Wait for the API server to run with the Entra config
   ansible.builtin.shell: >-
     pgrep -f '[k]ube-apiserver.*--authentication-config=' >/dev/null &&
+    pgrep -f '[k]ube-apiserver.*{{ "--tls-sni-cert-key=" if api_tls_enabled | bool else "" }}' >/dev/null &&
     curl -fsk --max-time 5 https://{{ ansible_host }}:{{ api_port }}/readyz
   register: apiserver_ready
   until: apiserver_ready.rc == 0

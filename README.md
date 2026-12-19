@@ -70,9 +70,31 @@ To tear everything down, run `bash scripts/destroy.sh`.
 
 1. Run `bash scripts/entra-setup.sh` where the Azure CLI is signed in to the tenant. It creates the app registration and the groups `SG-K8S-PROJECT-A-RO` and `SG-K8S-PROJECT-A-RW`, and prints four IDs.
 2. Put the IDs in `ansible/inventory/group_vars/all.yml`.
-3. Run `bash scripts/deploy.sh entra`. It restarts the API servers one at a time.
-4. Point `k8s.zoroto.net` at the API: internally to the VIP, externally to the firewall, which forwards TCP 6443 to the VIP **without TLS inspection**. The kubeconfig trusts the cluster CA, so no Let's Encrypt certificate is needed for the API.
-5. Give users `kubeconfig/entra-user.conf` (it holds no credentials). They need `kubectl` and the [oidc-login plugin](https://github.com/int128/kubelogin).
+3. Put a Let's Encrypt certificate for `k8s.zoroto.net` in `~/k8s-api-tls/` on the Ubuntu host, as `fullchain.pem` and `privkey.pem`.
+4. Run `bash scripts/deploy.sh entra`. It restarts the API servers one at a time. Run it again after each certificate renewal; that doesn't restart them.
+5. Point `k8s.zoroto.net` at the API: internally to the VIP, externally to the firewall, which forwards TCP 6443 to the VIP **without TLS inspection**.
+
+### For users
+
+Install `kubectl` and the [oidc-login plugin](https://github.com/int128/kubelogin), then fetch the kubeconfig from the API server. Never skip certificate checks (`curl -k`) here: a forged kubeconfig can run programs on your PC.
+
+```bash
+# Linux / macOS (needs jq)
+mkdir -p ~/.kube
+curl -fsS https://k8s.zoroto.net:6443/api/v1/namespaces/kube-public/configmaps/entra-kubeconfig | jq -r .data.config > ~/.kube/entra.conf
+export KUBECONFIG=~/.kube/entra.conf
+```
+
+```powershell
+# Windows PowerShell
+mkdir -Force $HOME\.kube
+(irm https://k8s.zoroto.net:6443/api/v1/namespaces/kube-public/configmaps/entra-kubeconfig).data.config | Set-Content $HOME\.kube\entra.conf
+$env:KUBECONFIG = "$HOME\.kube\entra.conf"
+```
+
+The first `kubectl` command opens the Entra sign-in. The kubeconfig is readable by anyone who can reach port 6443; it holds the tenant ID, app ID and API address, but no credentials.
+
+### Access
 
 Members of `SG-K8S-PROJECT-A-RO` can read `project-a`, except Secrets. Members of `SG-K8S-PROJECT-A-RW` can also deploy, change and delete workloads there, and read Secrets. Everyone else in the tenant can sign in but has no access. `admin.conf` keeps working if Entra is down.
 

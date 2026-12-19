@@ -31,3 +31,25 @@
     mode: "0644"
   delegate_to: localhost
   become: false
+
+- name: Publish the user kubeconfig on the API server
+  when: api_tls_enabled | bool
+  block:
+    - name: Apply the public kubeconfig object
+      ansible.builtin.command:
+        cmd: kubectl apply -f -
+        stdin: "{{ lookup('template', 'entra-kubeconfig-public.yaml.j2') }}"
+      environment: { KUBECONFIG: /etc/kubernetes/admin.conf }
+      register: public_apply
+      changed_when: "'created' in public_apply.stdout or 'configured' in public_apply.stdout"
+
+    # No -k: this also proves that the certificate is publicly trusted.
+    - name: Anonymous download works over trusted TLS
+      ansible.builtin.command: >-
+        curl -fsS --max-time 10 --resolve {{ api_public_host }}:{{ api_port }}:{{ api_vip }}
+        https://{{ api_public_host }}:{{ api_port }}/api/v1/namespaces/kube-public/configmaps/entra-kubeconfig
+      register: public_get
+      until: public_get.rc == 0
+      retries: 12
+      delay: 5
+      changed_when: false

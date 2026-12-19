@@ -24,6 +24,10 @@
   ansible.builtin.include_tasks: entra-auth-file.yml
   when: entra_enabled | bool
 
+- name: Public API certificate (before the API server starts)
+  ansible.builtin.include_tasks: api-tls-files.yml
+  when: entra_enabled | bool and api_tls_enabled | bool
+
 - name: kubeadm init
   ansible.builtin.command: >-
     kubeadm init --config /etc/kubernetes/kubeadm-config.yaml --upload-certs

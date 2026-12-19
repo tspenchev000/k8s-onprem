@@ -1,0 +1,34 @@
+---
+# Publicly trusted certificate, served only to clients that connect by api_public_host.
+# Connections by IP (kubelets, admin.conf) keep the kubeadm certificate.
+# kube-apiserver reloads these files by itself after a renewal.
+- name: Public API certificate is valid for {{ api_public_host }} and matches its key
+  ansible.builtin.shell: |
+    set -eu
+    [ -r "$CERT" ] && [ -r "$KEY" ] || { echo "Missing $CERT or $KEY (or set api_tls_enabled: false)"; exit 1; }
+    openssl x509 -in "$CERT" -noout -checkend 86400 || { echo "Certificate expires within a day"; exit 1; }
+    openssl x509 -in "$CERT" -noout -checkhost "$HOST" | grep -q 'does match' || { echo "Certificate is not for $HOST"; exit 1; }
+    [ "$(openssl x509 -in "$CERT" -noout -pubkey)" = "$(openssl pkey -in "$KEY" -pubout)" ] || { echo "Key does not match the certificate"; exit 1; }
+  environment:
+    CERT: "{{ api_tls_cert | expanduser }}"
+    KEY: "{{ api_tls_key | expanduser }}"
+    HOST: "{{ api_public_host }}"
+  changed_when: false
+  delegate_to: localhost
+  become: false
+
+- name: Public API certificate dir
+  ansible.builtin.file:
+    path: /etc/kubernetes/sni
+    state: directory
+    mode: "0700"
+
+- name: Copy the public API certificate and key
+  ansible.builtin.copy:
+    src: "{{ item.src | expanduser }}"
+    dest: "/etc/kubernetes/sni/{{ item.dest }}"
+    mode: "0600"
+  diff: false
+  loop:
+    - { src: "{{ api_tls_cert }}", dest: tls.crt }
+    - { src: "{{ api_tls_key }}", dest: tls.key }

@@ -27,9 +27,15 @@ local_kubeconfig: "{{ playbook_dir }}/../kubeconfig/admin.conf"
 entra_tenant_id: "6bdc6f41-2865-4741-93ea-846f6238611b"
 entra_client_id: "c52b29b7-f055-4f34-bd07-eec0e02abb1a"
 entra_project_a_ro_group_id: "64af3c08-31f3-4303-a8ba-723cbbca6c4e" # object ID of SG-K8S-PROJECT-A-RO
-entra_project_a_rw_group_id: "" # object ID of SG-K8S-PROJECT-A-RW; empty = no RW binding
+entra_project_a_rw_group_id: "4ca5fa43-29d7-45cd-8fa8-83cad3537cd8" # object ID of SG-K8S-PROJECT-A-RW; empty = no RW binding
 entra_enabled: "{{ entra_tenant_id | length > 0 }}"
 # Fixed by Microsoft: workforce tenants can't use a custom domain as the issuer.
 entra_issuer: "https://login.microsoftonline.com/{{ entra_tenant_id }}/v2.0"
-# Address written to the user kubeconfig. Must be in the API certificate SANs.
-entra_api_server: "https://k8s.zoroto.net:{{ api_port }}"
+# Name users connect to, written to the user kubeconfig. Must be in the API certificate SANs.
+api_public_host: k8s.zoroto.net
+entra_api_server: "https://{{ api_public_host }}:{{ api_port }}"
+# Publicly trusted certificate (Let's Encrypt) for api_public_host, read from the automation host.
+# Needed for the kubeconfig download. After a renewal, run "deploy.sh entra" again.
+api_tls_enabled: true
+api_tls_cert: "~/k8s-api-tls/fullchain.pem"
+api_tls_key: "~/k8s-api-tls/privkey.pem"
