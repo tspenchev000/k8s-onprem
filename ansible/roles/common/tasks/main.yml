@@ -5,11 +5,18 @@
     update_cache: true
     lock_timeout: 600
 
-- name: Enable qemu-guest-agent
+# The service depends on this virtio device, which only exists when the agent
+# option is enabled on the Proxmox VM (disabled in terraform/main.tf).
+- name: Check for the guest agent device
+  ansible.builtin.stat:
+    path: /dev/virtio-ports/org.qemu.guest_agent.0
+  register: guest_agent_device
+
+- name: Start qemu-guest-agent
   ansible.builtin.systemd:
     name: qemu-guest-agent
     state: started
-    enabled: true
+  when: guest_agent_device.stat.exists
 
 - name: Disable swap now
   ansible.builtin.command: swapoff -a
