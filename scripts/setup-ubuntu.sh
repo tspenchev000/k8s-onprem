@@ -7,6 +7,7 @@ K8S_MINOR="${K8S_MINOR:-v1.37}"
 
 sudo apt-get update
 sudo apt-get install -y curl gpg git jq unzip software-properties-common lsb-release
+sudo apt-get install -y iputils-ping bind9-dnsutils
 
 # Terraform (HashiCorp apt repo)
 if ! command -v terraform >/dev/null; then
