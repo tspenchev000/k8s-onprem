@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 : "${PROXMOX_VE_USERNAME:?source ~/.proxmox.env first}"
 : "${PROXMOX_VE_PASSWORD:?source ~/.proxmox.env first}"
 
-step="${1:-all}"   # all | infra | k8s
+step="${1:-all}"   # all | infra | k8s | entra
 
 if [[ "$step" == "all" || "$step" == "infra" ]]; then
   terraform -chdir=terraform init -upgrade
@@ -20,4 +20,10 @@ if [[ "$step" == "all" || "$step" == "k8s" ]]; then
   echo "Cluster ready. Use it with:"
   echo "  export KUBECONFIG=$(pwd)/kubeconfig/admin.conf"
   echo "  kubectl get nodes -o wide"
+fi
+
+if [[ "$step" == "entra" ]]; then
+  (cd ansible && ansible-playbook entra.yml)
+  echo
+  echo "Entra sign-in enabled. Kubeconfig for users: $(pwd)/kubeconfig/entra-user.conf"
 fi

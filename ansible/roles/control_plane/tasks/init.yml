@@ -20,6 +20,10 @@
     dest: /etc/kubernetes/kubeadm-config.yaml
     mode: "0600"
 
+- name: Entra authentication config (before the API server starts)
+  ansible.builtin.include_tasks: entra-auth-file.yml
+  when: entra_enabled | bool
+
 - name: kubeadm init
   ansible.builtin.command: >-
     kubeadm init --config /etc/kubernetes/kubeadm-config.yaml --upload-certs

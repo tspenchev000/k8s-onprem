@@ -21,3 +21,14 @@ api_extra_sans:
 
 # Where admin kubeconfig is copied on the automation host
 local_kubeconfig: "{{ playbook_dir }}/../kubeconfig/admin.conf"
+
+# ---------- Step 2: Entra ID sign-in ----------
+# Not secrets. scripts/entra-setup.sh prints the three IDs; leave empty to keep Entra off.
+entra_tenant_id: ""
+entra_client_id: ""
+entra_project_a_ro_group_id: "" # object ID of SG-K8S-PROJECT-A-RO
+entra_enabled: "{{ entra_tenant_id | length > 0 }}"
+# Fixed by Microsoft: workforce tenants can't use a custom domain as the issuer.
+entra_issuer: "https://login.microsoftonline.com/{{ entra_tenant_id }}/v2.0"
+# Address written to the user kubeconfig. Must be in the API certificate SANs.
+entra_api_server: "https://k8s.zoroto.net:{{ api_port }}"

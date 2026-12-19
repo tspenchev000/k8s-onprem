@@ -1,7 +1,7 @@
 # k8s-onprem
 
 A highly available Kubernetes cluster on Proxmox: **3 control-plane and 3 worker nodes**. It's built from an Ubuntu automation host with Terraform and Ansible.
-Step 2, which is planned, adds sign-in through Microsoft Entra ID (OIDC) and namespace RBAC.
+Step 2 adds sign-in through Microsoft Entra ID (OIDC) and namespace RBAC.
 
 ## Architecture
 
@@ -66,12 +66,25 @@ kubectl get pods -A
 `deploy.sh k8s` can be re-run safely: nodes that are already initialised or joined are skipped.
 To tear everything down, run `bash scripts/destroy.sh`.
 
+## Entra ID sign-in (step 2)
+
+1. Run `bash scripts/entra-setup.sh` where the Azure CLI is signed in to the tenant. It creates the app registration and the group `SG-K8S-PROJECT-A-RO`, and prints three IDs.
+2. Put the IDs in `ansible/inventory/group_vars/all.yml`.
+3. Run `bash scripts/deploy.sh entra`. It restarts the API servers one at a time.
+4. Point `k8s.zoroto.net` at the API: internally to the VIP, externally to the firewall, which forwards TCP 6443 to the VIP **without TLS inspection**. The kubeconfig trusts the cluster CA, so no Let's Encrypt certificate is needed for the API.
+5. Give users `kubeconfig/entra-user.conf` (it holds no credentials). They need `kubectl` and the [oidc-login plugin](https://github.com/int128/kubelogin).
+
+Members of `SG-K8S-PROJECT-A-RO` can read `project-a`, except Secrets. Everyone else in the tenant can sign in but has no access. `admin.conf` keeps working if Entra is down.
+
+The sign-in page is always `login.microsoftonline.com`; a custom domain can only be used for usernames (`user@entra.zoroto.net`).
+
 ## Repository layout
 
 ```
 terraform/   Proxmox VMs (cloud image download, 6 VMs, cloud-init) and generation of the Ansible inventory
 ansible/     site.yml: node prep (common), kubeadm init/join + kube-vip + Calico (control_plane), workers
-scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, proxmox.env.example
+             entra.yml: Entra ID sign-in and project-a RBAC
+scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, proxmox.env.example
 ```
 
 ## Troubleshooting
@@ -84,4 +97,4 @@ scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, proxmox.env.example
 ## Roadmap
 
 - [x] Step 1: HA cluster on Proxmox
-- [ ] Step 2: Entra ID OIDC sign-in (`k8s.zoroto.net`, Let's Encrypt). `SG-K8S-PROJECT-A-RO` gets read-only access to the `project-a` namespace.
+- [ ] Step 2: Entra ID OIDC sign-in (`k8s.zoroto.net`). `SG-K8S-PROJECT-A-RO` gets read-only access to the `project-a` namespace.

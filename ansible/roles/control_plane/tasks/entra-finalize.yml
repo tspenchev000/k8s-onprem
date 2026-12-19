@@ -1,0 +1,33 @@
+---
+- name: Save the API server settings in the cluster (used by joins and upgrades)
+  ansible.builtin.command: kubeadm init phase upload-config kubeadm --config /etc/kubernetes/kubeadm-config.yaml
+  environment: { KUBECONFIG: /etc/kubernetes/admin.conf }
+  changed_when: false
+
+- name: project-a namespace and read-only binding
+  ansible.builtin.template:
+    src: rbac-project-a.yaml.j2
+    dest: /etc/kubernetes/rbac-project-a.yaml
+    mode: "0644"
+
+- name: Apply project-a RBAC
+  ansible.builtin.command: kubectl apply -f /etc/kubernetes/rbac-project-a.yaml
+  environment: { KUBECONFIG: /etc/kubernetes/admin.conf }
+  register: rbac_apply
+  retries: 12
+  delay: 5
+  until: rbac_apply.rc == 0
+  changed_when: "'created' in rbac_apply.stdout or 'configured' in rbac_apply.stdout"
+
+- name: Read the cluster CA
+  ansible.builtin.slurp:
+    src: /etc/kubernetes/pki/ca.crt
+  register: cluster_ca
+
+- name: Write the user kubeconfig on the automation host
+  ansible.builtin.template:
+    src: entra-user.conf.j2
+    dest: "{{ playbook_dir }}/../kubeconfig/entra-user.conf"
+    mode: "0644"
+  delegate_to: localhost
+  become: false

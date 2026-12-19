@@ -1,0 +1,25 @@
+---
+# Step 2: Entra ID sign-in on an existing cluster (run after site.yml).
+- name: Enable Entra ID on the API servers
+  hosts: masters
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Entra IDs are set in group_vars/all.yml
+      ansible.builtin.assert:
+        that: item is match('^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+        fail_msg: "Set entra_tenant_id, entra_client_id and entra_project_a_ro_group_id (lowercase GUIDs)"
+      loop: ["{{ entra_tenant_id }}", "{{ entra_client_id }}", "{{ entra_project_a_ro_group_id }}"]
+  tasks:
+    - ansible.builtin.include_role:
+        name: control_plane
+        tasks_from: entra-apiserver.yml
+
+- name: RBAC and user kubeconfig
+  hosts: masters[0]
+  become: true
+  tasks:
+    - ansible.builtin.include_role:
+        name: control_plane
+        tasks_from: entra-finalize.yml

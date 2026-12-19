@@ -16,6 +16,17 @@ networking:
   podSubnet: {{ pod_cidr }}
   serviceSubnet: {{ service_cidr }}
 apiServer:
+{% if entra_enabled | bool %}
+  extraArgs:
+    - name: authentication-config
+      value: /etc/kubernetes/auth/entra-auth.yaml
+  extraVolumes:
+    - name: auth-config
+      hostPath: /etc/kubernetes/auth
+      mountPath: /etc/kubernetes/auth
+      readOnly: true
+      pathType: Directory
+{% endif %}
   certSANs:
     - {{ api_vip }}
 {% for san in api_extra_sans %}

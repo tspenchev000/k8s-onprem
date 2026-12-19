@@ -4,6 +4,10 @@
     path: /etc/kubernetes/kubelet.conf
   register: kubelet_conf
 
+- name: Entra authentication config (before the API server starts)
+  ansible.builtin.include_tasks: entra-auth-file.yml
+  when: entra_enabled | bool
+
 - name: Join as control-plane node
   ansible.builtin.command: >-
     {{ hostvars[groups['masters'][0]].join_command }}

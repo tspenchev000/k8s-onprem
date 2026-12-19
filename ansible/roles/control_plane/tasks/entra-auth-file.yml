@@ -1,0 +1,13 @@
+---
+# Must exist before kube-apiserver starts with --authentication-config.
+- name: API server auth config dir
+  ansible.builtin.file:
+    path: /etc/kubernetes/auth
+    state: directory
+    mode: "0700"
+
+- name: Entra authentication config
+  ansible.builtin.template:
+    src: entra-auth.yaml.j2
+    dest: /etc/kubernetes/auth/entra-auth.yaml
+    mode: "0600"

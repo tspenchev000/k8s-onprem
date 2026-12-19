@@ -1,0 +1,37 @@
+---
+# Run one master at a time: the API server on that node restarts.
+- name: Entra discovery document is reachable from this node
+  ansible.builtin.uri:
+    url: "{{ entra_issuer }}/.well-known/openid-configuration"
+    return_content: true
+  register: entra_discovery
+  failed_when: entra_discovery.status != 200 or entra_discovery.json.issuer != entra_issuer
+
+- name: Authentication config file
+  ansible.builtin.include_tasks: entra-auth-file.yml
+
+- name: kubeadm version
+  ansible.builtin.command: kubeadm version -o short
+  register: kubeadm_version
+  changed_when: false
+
+- name: kubeadm config
+  ansible.builtin.template:
+    src: kubeadm-init.yaml.j2
+    dest: /etc/kubernetes/kubeadm-config.yaml
+    mode: "0600"
+
+- name: Regenerate the kube-apiserver manifest
+  ansible.builtin.command: kubeadm init phase control-plane apiserver --config /etc/kubernetes/kubeadm-config.yaml
+  changed_when: false
+
+# [k] stops pgrep from matching this shell's own command line.
+- name: Wait for the API server to run with the Entra config
+  ansible.builtin.shell: >-
+    pgrep -f '[k]ube-apiserver.*--authentication-config=' >/dev/null &&
+    curl -fsk --max-time 5 https://{{ ansible_host }}:{{ api_port }}/readyz
+  register: apiserver_ready
+  until: apiserver_ready.rc == 0
+  retries: 60
+  delay: 5
+  changed_when: false

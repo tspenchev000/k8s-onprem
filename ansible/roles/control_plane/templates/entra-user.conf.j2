@@ -1,0 +1,31 @@
+# Contains no credentials: each user signs in with their own Entra account.
+# Needs the kubectl plugin "oidc-login" (https://github.com/int128/kubelogin).
+apiVersion: v1
+kind: Config
+clusters:
+  - name: {{ cluster_name }}
+    cluster:
+      server: {{ entra_api_server }}
+      certificate-authority-data: {{ cluster_ca.content }}
+contexts:
+  - name: entra@{{ cluster_name }}
+    context:
+      cluster: {{ cluster_name }}
+      user: entra
+      namespace: project-a
+current-context: entra@{{ cluster_name }}
+users:
+  - name: entra
+    user:
+      exec:
+        apiVersion: client.authentication.k8s.io/v1
+        interactiveMode: IfAvailable
+        command: kubectl
+        args:
+          - oidc-login
+          - get-token
+          - --oidc-issuer-url={{ entra_issuer }}
+          - --oidc-client-id={{ entra_client_id }}
+          - --oidc-extra-scope=profile
+          - --oidc-extra-scope=offline_access
+          - --oidc-pkce-method=S256
