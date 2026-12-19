@@ -4,11 +4,10 @@
     path: /etc/kubernetes/admin.conf
   register: admin_conf
 
-- name: kube-vip (bootstrap with super-admin.conf)
+- name: kube-vip (super-admin.conf while bootstrapping, admin.conf on reruns)
   ansible.builtin.include_tasks: kube-vip.yml
   vars:
-    kube_vip_kubeconfig: super-admin.conf
-  when: not admin_conf.stat.exists
+    kube_vip_kubeconfig: "{{ 'admin.conf' if admin_conf.stat.exists else 'super-admin.conf' }}"
 
 - name: kubeadm version
   ansible.builtin.command: kubeadm version -o short
@@ -29,6 +28,15 @@
 
 - name: kubeconfig for root and {{ ansible_user }}
   ansible.builtin.include_tasks: kubeconfig.yml
+
+- name: Wait for the API to answer on the VIP
+  ansible.builtin.command: kubectl get --raw=/readyz --request-timeout=5s
+  environment: { KUBECONFIG: /etc/kubernetes/admin.conf }
+  register: vip_ready
+  until: vip_ready.rc == 0
+  retries: 30
+  delay: 5
+  changed_when: false
 
 # ---------- CNI: Calico (operator) ----------
 - name: Is Calico installed?

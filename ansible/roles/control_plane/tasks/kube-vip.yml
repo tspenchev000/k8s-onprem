@@ -2,6 +2,8 @@
 # Generates the kube-vip static pod (ARP mode, leader election) holding the API VIP.
 # kube_vip_kubeconfig: admin.conf normally; super-admin.conf while bootstrapping the
 # first node (kubeadm >= 1.29 creates admin.conf RBAC only after the API is up).
+# --k8sConfigPath changes only the host path; inside the container kube-vip always
+# reads /etc/kubernetes/admin.conf, so the mountPath must stay as generated.
 - name: Pull kube-vip image
   ansible.builtin.command: "/usr/local/bin/ctr -n k8s.io image pull ghcr.io/kube-vip/kube-vip:{{ kube_vip_version }}"
   changed_when: false
@@ -14,6 +16,7 @@
     --interface {{ ansible_default_ipv4.interface }}
     --address {{ api_vip }}
     --controlplane --arp --leaderElection
+    --k8sConfigPath /etc/kubernetes/{{ kube_vip_kubeconfig }}
   register: kube_vip_manifest
   changed_when: false
 
@@ -26,5 +29,5 @@
 - name: Install kube-vip static pod
   ansible.builtin.copy:
     dest: /etc/kubernetes/manifests/kube-vip.yaml
-    content: "{{ kube_vip_manifest.stdout | replace('/etc/kubernetes/admin.conf', '/etc/kubernetes/' ~ kube_vip_kubeconfig) }}\n"
+    content: "{{ kube_vip_manifest.stdout }}\n"
     mode: "0600"
