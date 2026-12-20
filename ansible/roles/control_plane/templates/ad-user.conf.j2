@@ -1,0 +1,31 @@
+# Contains no credentials: each user signs in with their own AD account.
+# Needs the kubectl plugin "oidc-login" (https://github.com/int128/kubelogin).
+apiVersion: v1
+kind: Config
+clusters:
+  - name: {{ cluster_name }}
+    cluster:
+      server: https://{{ api_vip }}:{{ api_port }}
+      certificate-authority-data: {{ cluster_ca.content }}
+contexts:
+  - name: ad@{{ cluster_name }}
+    context:
+      cluster: {{ cluster_name }}
+      user: ad
+      namespace: project-a
+current-context: ad@{{ cluster_name }}
+users:
+  - name: ad
+    user:
+      exec:
+        apiVersion: client.authentication.k8s.io/v1
+        interactiveMode: IfAvailable
+        command: kubectl
+        args:
+          - oidc-login
+          - get-token
+          - --oidc-issuer-url={{ keycloak_issuer }}
+          - --oidc-client-id={{ keycloak_client_id }}
+          - --oidc-extra-scope=profile
+          - --oidc-pkce-method=S256
+          - --certificate-authority-data={{ lookup('file', ad_secrets_dir ~ '/ca.crt', rstrip=False) | b64encode }}

@@ -6,8 +6,8 @@
     state: directory
     mode: "0700"
 
-- name: Entra authentication config
+- name: Authentication config ({{ auth_provider }})
   ansible.builtin.template:
-    src: entra-auth.yaml.j2
-    dest: /etc/kubernetes/auth/entra-auth.yaml
+    src: "{{ auth_provider }}-auth.yaml.j2"
+    dest: "{{ auth_config_file }}"
     mode: "0600"

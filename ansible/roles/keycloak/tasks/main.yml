@@ -1,0 +1,165 @@
+---
+# Keycloak on PostgreSQL: signs users in against AD and issues OIDC tokens for Kubernetes.
+- name: Packages
+  ansible.builtin.apt:
+    name: [openjdk-21-jre-headless, postgresql, curl, ca-certificates]
+    update_cache: true
+    lock_timeout: 600
+
+- name: keycloak user
+  ansible.builtin.user:
+    name: keycloak
+    system: true
+    home: /opt/keycloak
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Download Keycloak {{ keycloak_version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/keycloak/keycloak/releases/download/{{ keycloak_version }}/keycloak-{{ keycloak_version }}.tar.gz"
+    dest: "/var/cache/keycloak-{{ keycloak_version }}.tar.gz"
+    checksum: "sha256:{{ keycloak_sha256 }}"
+    mode: "0644"
+
+- name: Unpack Keycloak
+  ansible.builtin.unarchive:
+    src: "/var/cache/keycloak-{{ keycloak_version }}.tar.gz"
+    dest: /opt
+    remote_src: true
+    owner: keycloak
+    group: keycloak
+    creates: "/opt/keycloak-{{ keycloak_version }}/bin/kc.sh"
+  notify: Restart Keycloak
+
+- name: Current version link
+  ansible.builtin.file:
+    src: "/opt/keycloak-{{ keycloak_version }}"
+    dest: /opt/keycloak
+    state: link
+
+- name: Config dir
+  ansible.builtin.file:
+    path: /etc/keycloak
+    state: directory
+    owner: root
+    group: keycloak
+    mode: "0750"
+
+- name: Certificates
+  ansible.builtin.copy:
+    src: "{{ ad_secrets_dir | expanduser }}/{{ item }}"
+    dest: "/etc/keycloak/{{ item }}"
+    owner: root
+    group: keycloak
+    mode: "0640"
+  diff: false
+  loop: [ca.crt, keycloak.crt, keycloak.key]
+  notify: Restart Keycloak
+
+- name: Start PostgreSQL
+  ansible.builtin.systemd:
+    name: postgresql
+    state: started
+    enabled: true
+
+# psql reads the statements from stdin, so the password isn't in the process list.
+- name: Database and database user
+  ansible.builtin.command:
+    cmd: runuser -u postgres -- psql -qtA -v ON_ERROR_STOP=1
+    stdin: |
+      SELECT 'CREATE ROLE keycloak LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'keycloak') \gexec
+      ALTER ROLE keycloak PASSWORD '{{ keycloak_db_password }}';
+      SELECT 'CREATE DATABASE keycloak OWNER keycloak' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'keycloak') \gexec
+    chdir: /
+  no_log: true
+  changed_when: false
+
+- name: Keycloak config
+  ansible.builtin.template:
+    src: keycloak.conf.j2
+    dest: /etc/keycloak/keycloak.conf
+    owner: root
+    group: keycloak
+    mode: "0640"
+  diff: false
+  notify: Restart Keycloak
+
+# Used only when the database is empty, to create the first administrator.
+- name: First administrator
+  ansible.builtin.copy:
+    dest: /etc/keycloak/bootstrap.env
+    content: |
+      KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD={{ keycloak_admin_password }}
+    mode: "0600"
+  no_log: true
+
+- name: systemd unit
+  ansible.builtin.template:
+    src: keycloak.service.j2
+    dest: /etc/systemd/system/keycloak.service
+    mode: "0644"
+  notify: Restart Keycloak
+
+# The whole realm is in this file. A change replaces the realm, so don't edit it in the web console.
+# Nothing is lost: users and groups live in AD.
+- name: Realm definition
+  ansible.builtin.template:
+    src: realm.json.j2
+    dest: /etc/keycloak/realm.json
+    owner: root
+    group: keycloak
+    mode: "0640"
+  diff: false
+  register: realm_file
+
+- name: Was this realm definition imported?
+  ansible.builtin.command: cmp -s /etc/keycloak/realm.json /etc/keycloak/realm.imported.json
+  register: realm_imported
+  changed_when: false
+  failed_when: false
+
+- name: Import the realm
+  when: realm_imported.rc != 0
+  block:
+    - name: Stop Keycloak for the import
+      ansible.builtin.systemd:
+        name: keycloak
+        state: stopped
+        daemon_reload: true
+
+    - name: Import
+      ansible.builtin.shell: |
+        set -a
+        . /etc/keycloak/bootstrap.env
+        set +a
+        exec runuser -u keycloak -- /opt/keycloak/bin/kc.sh --config-file=/etc/keycloak/keycloak.conf \
+          import --file /etc/keycloak/realm.json --override true
+      args:
+        chdir: /
+
+    - name: Remember the imported definition
+      ansible.builtin.copy:
+        src: /etc/keycloak/realm.json
+        dest: /etc/keycloak/realm.imported.json
+        remote_src: true
+        mode: "0600"
+
+- name: Start Keycloak
+  ansible.builtin.systemd:
+    name: keycloak
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Apply certificate and config changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Keycloak answers with the right issuer
+  ansible.builtin.uri:
+    url: "{{ keycloak_issuer }}/.well-known/openid-configuration"
+    ca_path: /etc/keycloak/ca.crt
+  register: discovery
+  until: discovery.status == 200 and discovery.json.issuer == keycloak_issuer
+  retries: 60
+  delay: 3

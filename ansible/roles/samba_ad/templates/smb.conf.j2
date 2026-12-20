@@ -1,0 +1,20 @@
+# Managed by Ansible (k8s-onprem).
+[global]
+	netbios name = {{ ad_dc_host.split('.')[0] | upper }}
+	realm = {{ ad_domain | upper }}
+	workgroup = {{ ad_netbios }}
+	server role = active directory domain controller
+	idmap_ldb:use rfc2307 = yes
+	dns forwarder = {{ ad_dns_forwarder }}
+	tls enabled = yes
+	tls certfile = /etc/samba/tls/tls.crt
+	tls keyfile = /etc/samba/tls/tls.key
+	tls cafile = /etc/samba/tls/ca.crt
+
+[sysvol]
+	path = /var/lib/samba/sysvol
+	read only = No
+
+[netlogon]
+	path = /var/lib/samba/sysvol/{{ ad_domain }}/scripts
+	read only = No

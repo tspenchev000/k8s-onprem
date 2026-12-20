@@ -1,0 +1,15 @@
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+jwt:
+  - issuer:
+      url: {{ keycloak_issuer }}
+      audiences:
+        - {{ keycloak_client_id }}
+      certificateAuthority: {{ lookup('file', ad_secrets_dir ~ '/ca.crt') | to_json }}
+    claimMappings:
+      username:
+        claim: preferred_username
+        prefix: "ad:"
+      groups:
+        claim: groups
+        prefix: "ad:"

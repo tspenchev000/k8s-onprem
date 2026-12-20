@@ -16,8 +16,8 @@ roleRef:
 subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
-    name: "entra:{{ entra_project_a_ro_group_id }}"
-{% if entra_project_a_rw_group_id %}
+    name: "{{ project_a_ro_group }}"
+{% if project_a_rw_group %}
 ---
 # Built-in "edit" role: deploy and change workloads, exec, read Secrets. No RBAC changes.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -32,5 +32,5 @@ roleRef:
 subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
-    name: "entra:{{ entra_project_a_rw_group_id }}"
+    name: "{{ project_a_rw_group }}"
 {% endif %}

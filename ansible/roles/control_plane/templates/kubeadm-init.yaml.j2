@@ -16,11 +16,11 @@ networking:
   podSubnet: {{ pod_cidr }}
   serviceSubnet: {{ service_cidr }}
 apiServer:
-{% if entra_enabled | bool %}
+{% if auth_enabled | bool %}
   extraArgs:
     - name: authentication-config
-      value: /etc/kubernetes/auth/entra-auth.yaml
-{% if api_tls_enabled | bool %}
+      value: {{ auth_config_file }}
+{% if api_sni_enabled | bool %}
     - name: tls-sni-cert-key
       value: /etc/kubernetes/sni/tls.crt,/etc/kubernetes/sni/tls.key
 {% endif %}
@@ -30,7 +30,7 @@ apiServer:
       mountPath: /etc/kubernetes/auth
       readOnly: true
       pathType: Directory
-{% if api_tls_enabled | bool %}
+{% if api_sni_enabled | bool %}
     - name: sni-certs
       hostPath: /etc/kubernetes/sni
       mountPath: /etc/kubernetes/sni

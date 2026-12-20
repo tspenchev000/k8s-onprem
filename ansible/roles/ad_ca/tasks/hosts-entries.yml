@@ -1,0 +1,17 @@
+---
+# Name resolution that doesn't depend on any DNS server. cloud-init rewrites /etc/hosts
+# from its template at every boot, so the template gets the same lines.
+- name: Is there a cloud-init hosts template?
+  ansible.builtin.stat:
+    path: /etc/cloud/templates/hosts.debian.tmpl
+  register: hosts_template
+
+- name: Names of the identity servers
+  ansible.builtin.blockinfile:
+    path: "{{ item }}"
+    marker: "# {mark} k8s-onprem identity servers"
+    block: |
+      {{ ad_dc_ip }} {{ ad_dc_host }}
+      {{ keycloak_ip }} {{ keycloak_host }}
+    unsafe_writes: true
+  loop: "{{ ['/etc/hosts'] + (['/etc/cloud/templates/hosts.debian.tmpl'] if hosts_template.stat.exists else []) }}"

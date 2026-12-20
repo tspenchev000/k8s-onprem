@@ -1,0 +1,14 @@
+db=postgres
+db-url=jdbc:postgresql://127.0.0.1:5432/keycloak
+db-username=keycloak
+db-password={{ keycloak_db_password }}
+
+hostname={{ keycloak_url }}
+http-enabled=false
+https-port={{ keycloak_port }}
+https-certificate-file=/etc/keycloak/keycloak.crt
+https-certificate-key-file=/etc/keycloak/keycloak.key
+# Trust the private CA for LDAPS to the domain controller.
+truststore-paths=/etc/keycloak/ca.crt
+# A single server: no cluster cache.
+cache=local

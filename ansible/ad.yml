@@ -1,0 +1,70 @@
+---
+# Step 3: on-prem sign-in on an existing cluster. Run it with scripts/deploy.sh ad.
+- name: Private CA and server certificates
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  roles:
+    - ad_ca
+
+- name: Prepare the identity servers
+  hosts: identity
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 600
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+      failed_when: false
+    - ansible.builtin.include_role:
+        name: ad_ca
+        tasks_from: hosts-entries.yml
+
+- name: Active Directory domain controller (Samba)
+  hosts: ad_dc
+  become: true
+  roles:
+    - samba_ad
+
+- name: Keycloak
+  hosts: keycloak
+  become: true
+  roles:
+    - keycloak
+
+- name: Switch the API servers to Keycloak
+  hosts: masters
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    auth_issuer: "{{ keycloak_issuer }}"
+    auth_ca_path: /etc/kubernetes/auth/ad-ca.crt
+  tasks:
+    - ansible.builtin.include_role:
+        name: ad_ca
+        tasks_from: hosts-entries.yml
+    - name: Auth dir
+      ansible.builtin.file:
+        path: /etc/kubernetes/auth
+        state: directory
+        mode: "0700"
+    - name: CA of the identity servers
+      ansible.builtin.copy:
+        src: "{{ ad_secrets_dir | expanduser }}/ca.crt"
+        dest: "{{ auth_ca_path }}"
+        mode: "0644"
+    - ansible.builtin.include_role:
+        name: control_plane
+        tasks_from: auth-apiserver.yml
+
+- name: RBAC and user kubeconfig
+  hosts: masters[0]
+  become: true
+  tasks:
+    - ansible.builtin.include_role:
+        name: control_plane
+        tasks_from: ad-finalize.yml

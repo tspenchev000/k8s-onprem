@@ -2,6 +2,7 @@
 
 A highly available Kubernetes cluster on Proxmox: **3 control-plane and 3 worker nodes**. It's built from an Ubuntu automation host with Terraform and Ansible.
 Step 2 adds sign-in through Microsoft Entra ID (OIDC) and namespace RBAC.
+Step 3 is the fully on-prem alternative: sign-in through Active Directory and Keycloak, with no internet needed.
 
 ## Architecture
 
@@ -100,13 +101,76 @@ Members of `SG-K8S-PROJECT-A-RO` can read `project-a`, except Secrets. Members o
 
 The sign-in page is always `login.microsoftonline.com`; a custom domain can only be used for usernames (`user@entra.zoroto.net`).
 
+## On-prem sign-in with AD and Keycloak (step 3)
+
+```
+kubectl + oidc-login ──sign-in──> Keycloak ──LDAPS──> Active Directory (Samba AD DC)
+        └──── ID token ─────────> kube-apiserver (trusts Keycloak's issuer and the private CA)
+```
+
+| VM ID | Name | IP | Role | vCPU | RAM | Disk | Storage |
+|---|---|---|---|---|---|---|---|
+| 10151 | dc-01 | 192.168.9.151 | Samba AD DC for `ad.zoroto.net`: LDAPS, Kerberos, DNS | 2 | 2 GB | 20 GB | disk-sdb |
+| 10152 | keycloak-01 | 192.168.9.152 | Keycloak 26 on `:8443`, PostgreSQL | 2 | 3 GB | 20 GB | disk-sdc |
+
+Samba stands in for Windows AD. It uses the same protocols, so Keycloak is configured as it would be for a real domain.
+
+```bash
+source ~/.proxmox.env
+bash scripts/deploy.sh ad               # creates both VMs, switches the API servers one at a time
+bash scripts/test-ad.sh                 # signs in as each test user and checks their access
+bash scripts/test-ad.sh --offline       # the same with the internet blocked and all services restarted
+```
+
+`deploy.sh ad` uses an existing cluster and **replaces** Entra sign-in. `deploy.sh entra` switches back. `admin.conf` works in both cases. `destroy.sh ad` deletes only these two VMs.
+
+On a new cluster that never uses Entra, run `deploy.sh infra`, then `AUTH_PROVIDER=none bash scripts/deploy.sh k8s`, then `deploy.sh ad`. This way no Let's Encrypt certificate is needed.
+
+### Test users
+
+| User | AD group | Access to `project-a` |
+|---|---|---|
+| alice | `SG-K8S-PROJECT-A-RO` | read, except Secrets |
+| bob | `SG-K8S-PROJECT-A-RW` | read, deploy, change, delete, Secrets |
+| carol | none | none |
+| dave | `SG-TEAM-SUPPORT`, nested in `SG-K8S-PROJECT-A-RO` | read, except Secrets |
+
+Passwords are generated in `~/.k8s-ad/` on the Ubuntu host. For the AD accounts, add `-1` to the end of the stored value:
+
+```bash
+echo "$(cat ~/.k8s-ad/test-users.password)-1"           # alice, bob, carol, dave
+echo "$(cat ~/.k8s-ad/ad-administrator.password)-1"     # Administrator of the domain
+cat ~/.k8s-ad/keycloak-admin.password                   # "admin" in the Keycloak web console
+```
+
+Back up `~/.k8s-ad/`: it also holds the private CA key.
+
+### Signing in
+
+1. Copy `kubeconfig/ad-user.conf` to the PC and set `KUBECONFIG` to it.
+2. Make `keycloak.ad.zoroto.net` resolve to 192.168.9.152: add a conditional forwarder for `ad.zoroto.net` to 192.168.9.151 on your DNS server, or a line in the PC's hosts file. The PC must reach 192.168.9.152:8443 and 192.168.9.110:6443.
+3. Import `~/.k8s-ad/ca.crt` as a trusted root, or the browser shows a certificate warning. In a real domain, use Group Policy.
+4. Run `kubectl get pods`. On a machine without a browser, add `--grant-type=device-code` to the `args` in the kubeconfig.
+
+Group changes in AD reach new sign-ins in about a minute. A token that was already issued stays valid for up to 5 minutes.
+
+### Using a real Windows domain
+
+In `ansible/inventory/group_vars/all.yml`, change the `ad_ldap_url`, `ad_users_dn`, `ad_groups_dn`, `ad_bind_upn` and `ad_bind_password` values. The bind account only needs to be an ordinary domain user. The domain controller's LDAPS certificate must be signed by a CA that Keycloak trusts (`truststore-paths` in `keycloak.conf.j2`). Only groups named `SG-K8S-*` are read. `deploy.sh ad` still creates the Samba VM, but nothing uses it then.
+
+### What "without internet" covers
+
+Signing in and using the cluster needs no internet. **Building** it still does: apt packages, container images, Keycloak and Terraform providers are downloaded. A fully air-gapped build would also need a local apt mirror and image registry. The nodes also need an internal NTP server there, because tokens are rejected when clocks drift apart.
+
 ## Repository layout
 
 ```
 terraform/   Proxmox VMs (cloud image download, 6 VMs, cloud-init) and generation of the Ansible inventory
+             ad/: the AD and Keycloak VMs, with their own state
 ansible/     site.yml: node prep (common), kubeadm init/join + kube-vip + Calico (control_plane), workers
              entra.yml: Entra ID sign-in and project-a RBAC
-scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-renewal.sh, renew-cert.sh,
+             ad.yml: Samba AD, Keycloak and the same RBAC; offline.yml: blocks the internet for test-ad.sh
+scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-renewal.sh, renew-cert.sh, test-ad.sh,
              proxmox.env.example, acme.env.example
 ```
 
@@ -131,3 +195,4 @@ sudo systemctl start k8s-cert-renew.service     # run now
 
 - [x] Step 1: HA cluster on Proxmox
 - [ ] Step 2: Entra ID OIDC sign-in (`k8s.zoroto.net`). `SG-K8S-PROJECT-A-RO` gets read-only and `SG-K8S-PROJECT-A-RW` gets edit access to the `project-a` namespace.
+- [ ] Step 3: on-prem sign-in with Active Directory (Samba) and Keycloak, tested with the internet blocked.

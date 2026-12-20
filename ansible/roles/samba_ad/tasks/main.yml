@@ -1,0 +1,136 @@
+---
+# Samba as an Active Directory domain controller: same LDAP, Kerberos and DNS as Windows AD.
+- name: Samba packages
+  ansible.builtin.apt:
+    name: [samba, samba-ad-dc, samba-ad-provision, winbind, krb5-user, ldap-utils, openssl]
+    update_cache: true
+    lock_timeout: 600
+  environment: { DEBIAN_FRONTEND: noninteractive }
+
+# A DC must resolve its own name to its LAN address, not to 127.0.1.1.
+- name: No loopback address for the host name
+  ansible.builtin.lineinfile:
+    path: "{{ item }}"
+    regexp: '^127\.0\.1\.1\s'
+    state: absent
+    unsafe_writes: true
+  loop: "{{ ['/etc/hosts'] + (['/etc/cloud/templates/hosts.debian.tmpl'] if hosts_template.stat.exists else []) }}"
+
+- name: Stop the file server services (the DC runs its own)
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+    masked: true
+  loop: [smbd, nmbd, winbind]
+
+- name: Is the domain already created?
+  ansible.builtin.stat:
+    path: /var/lib/samba/private/sam.ldb
+  register: sam_db
+
+- name: Remove the default smb.conf
+  ansible.builtin.file:
+    path: /etc/samba/smb.conf
+    state: absent
+  when: not sam_db.stat.exists
+
+- name: Create the domain {{ ad_domain }}
+  ansible.builtin.command: >-
+    samba-tool domain provision --server-role=dc --use-rfc2307 --dns-backend=SAMBA_INTERNAL
+    --realm={{ ad_domain | upper }} --domain={{ ad_netbios }}
+    --host-name={{ ad_dc_host.split('.')[0] }} --host-ip={{ ad_dc_ip }}
+    --adminpass={{ ad_admin_password }}
+  no_log: true
+  when: not sam_db.stat.exists
+
+- name: TLS dir
+  ansible.builtin.file:
+    path: /etc/samba/tls
+    state: directory
+    mode: "0700"
+
+- name: LDAPS certificate
+  ansible.builtin.copy:
+    src: "{{ ad_secrets_dir | expanduser }}/{{ item.src }}"
+    dest: "/etc/samba/tls/{{ item.dest }}"
+    mode: "0600"
+  diff: false
+  loop:
+    - { src: ca.crt, dest: ca.crt }
+    - { src: dc.crt, dest: tls.crt }
+    - { src: dc.key, dest: tls.key }
+  notify: Restart Samba
+
+- name: smb.conf
+  ansible.builtin.template:
+    src: smb.conf.j2
+    dest: /etc/samba/smb.conf
+    mode: "0644"
+  notify: Restart Samba
+
+- name: Kerberos client config
+  ansible.builtin.copy:
+    src: /var/lib/samba/private/krb5.conf
+    dest: /etc/krb5.conf
+    remote_src: true
+    mode: "0644"
+
+# Samba answers DNS itself on port 53.
+- name: Stop systemd-resolved
+  ansible.builtin.systemd:
+    name: systemd-resolved
+    state: stopped
+    enabled: false
+
+- name: Use the DC's own DNS
+  ansible.builtin.copy:
+    dest: /etc/resolv.conf
+    content: |
+      nameserver {{ ad_dc_ip }}
+      search {{ ad_domain }}
+    follow: false
+    mode: "0644"
+    unsafe_writes: true
+
+- name: Start the domain controller
+  ansible.builtin.systemd:
+    name: samba-ad-dc
+    state: started
+    enabled: true
+    masked: false
+
+- name: Apply certificate and config changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: LDAPS answers with a trusted certificate
+  ansible.builtin.command: ldapsearch -x -H ldaps://{{ ad_dc_host }} -s base -b "" defaultNamingContext
+  environment: { LDAPTLS_CACERT: /etc/samba/tls/ca.crt }
+  register: ldaps
+  until: ldaps.rc == 0
+  retries: 24
+  delay: 5
+  changed_when: false
+
+- name: DNS record for Keycloak
+  ansible.builtin.shell: |
+    set -eu
+    records="$(samba-tool dns query 127.0.0.1 {{ ad_domain }} {{ keycloak_host.split('.')[0] }} A -P 2>/dev/null || true)"
+    if echo "$records" | grep -qF 'A: {{ keycloak_ip }} '; then echo unchanged; exit 0; fi
+    samba-tool dns add 127.0.0.1 {{ ad_domain }} {{ keycloak_host.split('.')[0] }} A {{ keycloak_ip }} -P
+  register: dns_record
+  changed_when: "'unchanged' not in dns_record.stdout"
+
+- name: Test users and groups
+  ansible.builtin.script:
+    cmd: seed-domain.sh
+  environment:
+    BASE_DN: "{{ ad_base_dn }}"
+    BIND_USER: "{{ ad_bind_user }}"
+    BIND_PASSWORD: "{{ ad_bind_password }}"
+    TEST_PASSWORD: "{{ ad_test_password }}"
+    RO_GROUP: "{{ ad_project_a_ro_group }}"
+    RW_GROUP: "{{ ad_project_a_rw_group }}"
+  no_log: true
+  register: seed
+  changed_when: "'created' in seed.stdout"

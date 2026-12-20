@@ -1,0 +1,128 @@
+{
+  "realm": {{ keycloak_realm | to_json }},
+  "enabled": true,
+  "displayName": "On-prem sign-in",
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 28800,
+  "ssoSessionMaxLifespan": 36000,
+  "clients": [
+    {
+      "clientId": {{ keycloak_client_id | to_json }},
+      "name": "Kubernetes (kubectl)",
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://localhost:8000", "http://localhost:18000"],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "org.keycloak.storage.UserStorageProvider": [
+      {
+        "name": "active-directory",
+        "providerId": "ldap",
+        "config": {
+          "enabled": ["true"],
+          "priority": ["0"],
+          "vendor": ["ad"],
+          "editMode": ["READ_ONLY"],
+          "importEnabled": ["true"],
+          "syncRegistrations": ["false"],
+          "connectionUrl": [{{ ad_ldap_url | to_json }}],
+          "startTls": ["false"],
+          "useTruststoreSpi": ["always"],
+          "connectionPooling": ["true"],
+          "connectionTimeout": ["5000"],
+          "readTimeout": ["10000"],
+          "authType": ["simple"],
+          "bindDn": [{{ ad_bind_upn | to_json }}],
+          "bindCredential": [{{ ad_bind_password | to_json }}],
+          "usersDn": [{{ ad_users_dn | to_json }}],
+          "searchScope": ["2"],
+          "pagination": ["true"],
+          "usernameLDAPAttribute": ["sAMAccountName"],
+          "rdnLDAPAttribute": ["cn"],
+          "uuidLDAPAttribute": ["objectGUID"],
+          "userObjectClasses": ["person, organizationalPerson, user"],
+          "validatePasswordPolicy": ["false"],
+          "trustEmail": ["false"],
+          "cachePolicy": ["MAX_LIFESPAN"],
+          "maxLifespan": ["60000"]
+        },
+        "subComponents": {
+          "org.keycloak.storage.ldap.mappers.LDAPStorageMapper": [
+{% for m in [
+  ('username', 'username', 'sAMAccountName', 'true'),
+  ('email', 'email', 'mail', 'false'),
+  ('first name', 'firstName', 'givenName', 'false'),
+  ('last name', 'lastName', 'sn', 'false')
+] %}
+            {
+              "name": "{{ m[0] }}",
+              "providerId": "user-attribute-ldap-mapper",
+              "config": {
+                "user.model.attribute": ["{{ m[1] }}"],
+                "ldap.attribute": ["{{ m[2] }}"],
+                "is.mandatory.in.ldap": ["{{ m[3] }}"],
+                "always.read.value.from.ldap": ["true"],
+                "read.only": ["true"]
+              }
+            },
+{% endfor %}
+            {
+              "name": "AD account state",
+              "providerId": "msad-user-account-control-mapper",
+              "config": {
+                "always.read.enabled.value.from.ldap": ["true"]
+              }
+            },
+            {
+              "name": "AD groups",
+              "providerId": "group-ldap-mapper",
+              "config": {
+                "mode": ["READ_ONLY"],
+                "groups.dn": [{{ ad_groups_dn | to_json }}],
+                "groups.ldap.filter": ["(cn=SG-K8S-*)"],
+                "group.name.ldap.attribute": ["cn"],
+                "group.object.classes": ["group"],
+                "membership.ldap.attribute": ["member"],
+                "membership.attribute.type": ["DN"],
+                "membership.user.ldap.attribute": ["sAMAccountName"],
+                "memberof.ldap.attribute": ["memberOf"],
+                "user.roles.retrieve.strategy": ["LOAD_GROUPS_BY_MEMBER_ATTRIBUTE_RECURSIVELY"],
+                "preserve.group.inheritance": ["false"],
+                "ignore.missing.groups": ["false"],
+                "drop.non.existing.groups.during.sync": ["false"],
+                "groups.path": ["/"]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

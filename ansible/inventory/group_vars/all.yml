@@ -22,13 +22,25 @@ api_extra_sans:
 # Where admin kubeconfig is copied on the automation host
 local_kubeconfig: "{{ playbook_dir }}/../kubeconfig/admin.conf"
 
+# ---------- Sign-in ----------
+# entra | ad | none. Don't change it here: "deploy.sh entra" and "deploy.sh ad" switch the cluster,
+# and deploy.sh remembers the choice in inventory/auth_provider.
+auth_provider: entra
+auth_enabled: "{{ auth_provider == 'ad' or entra_enabled | bool }}"
+auth_config_file: "/etc/kubernetes/auth/{{ auth_provider }}-auth.yaml"
+# Only the Entra setup uses the Let's Encrypt certificate. AD users trust the cluster's own CA.
+api_sni_enabled: "{{ auth_provider == 'entra' and entra_enabled | bool and api_tls_enabled | bool }}"
+# Group names as Kubernetes sees them.
+project_a_ro_group: "{{ 'ad:' ~ ad_project_a_ro_group if auth_provider == 'ad' else 'entra:' ~ entra_project_a_ro_group_id }}"
+project_a_rw_group: "{{ 'ad:' ~ ad_project_a_rw_group if auth_provider == 'ad' else ('entra:' ~ entra_project_a_rw_group_id if entra_project_a_rw_group_id else '') }}"
+
 # ---------- Step 2: Entra ID sign-in ----------
 # Not secrets. scripts/entra-setup.sh prints the IDs; leave empty to keep Entra off.
 entra_tenant_id: "6bdc6f41-2865-4741-93ea-846f6238611b"
 entra_client_id: "c52b29b7-f055-4f34-bd07-eec0e02abb1a"
 entra_project_a_ro_group_id: "64af3c08-31f3-4303-a8ba-723cbbca6c4e" # object ID of SG-K8S-PROJECT-A-RO
 entra_project_a_rw_group_id: "4ca5fa43-29d7-45cd-8fa8-83cad3537cd8" # object ID of SG-K8S-PROJECT-A-RW; empty = no RW binding
-entra_enabled: "{{ entra_tenant_id | length > 0 }}"
+entra_enabled: "{{ auth_provider == 'entra' and entra_tenant_id | length > 0 }}"
 # Fixed by Microsoft: workforce tenants can't use a custom domain as the issuer.
 entra_issuer: "https://login.microsoftonline.com/{{ entra_tenant_id }}/v2.0"
 # Name users connect to, written to the user kubeconfig. Must be in the API certificate SANs.
@@ -39,3 +51,39 @@ entra_api_server: "https://{{ api_public_host }}:{{ api_port }}"
 api_tls_enabled: true
 api_tls_cert: "~/k8s-api-tls/fullchain.pem"
 api_tls_key: "~/k8s-api-tls/privkey.pem"
+
+# ---------- Step 3: on-prem sign-in (Active Directory + Keycloak) ----------
+# Passwords and the private CA are generated on the automation host, never in the repo.
+ad_secrets_dir: "~/.k8s-ad"
+# "-1" at the end satisfies the AD password policy (digit and symbol).
+ad_admin_password: "{{ lookup('password', ad_secrets_dir ~ '/ad-administrator.password length=24 chars=ascii_letters,digits') }}-1"
+ad_test_password: "{{ lookup('password', ad_secrets_dir ~ '/test-users.password length=16 chars=ascii_letters,digits') }}-1"
+keycloak_db_password: "{{ lookup('password', ad_secrets_dir ~ '/keycloak-db.password length=32 chars=ascii_letters,digits') }}"
+keycloak_admin_password: "{{ lookup('password', ad_secrets_dir ~ '/keycloak-admin.password length=24 chars=ascii_letters,digits') }}"
+ad_domain: ad.zoroto.net
+ad_netbios: ZOROTOAD
+ad_base_dn: "DC={{ ad_domain.split('.') | join(',DC=') }}"
+ad_dc_host: "dc-01.{{ ad_domain }}"
+ad_dc_ip: "{{ hostvars[groups['ad_dc'][0]].ansible_host }}"
+# Where the DC sends DNS queries for other domains.
+ad_dns_forwarder: 192.168.9.5
+
+# What Keycloak needs from AD. For a real domain, change these (see README).
+ad_ldap_url: "ldaps://{{ ad_dc_host }}:636"
+ad_users_dn: "OU=Staff,{{ ad_base_dn }}"
+ad_groups_dn: "OU=Groups,{{ ad_base_dn }}"
+ad_bind_user: svc-keycloak
+ad_bind_upn: "{{ ad_bind_user }}@{{ ad_domain }}"
+ad_bind_password: "{{ lookup('password', ad_secrets_dir ~ '/svc-keycloak.password length=24 chars=ascii_letters,digits') }}-1"
+ad_project_a_ro_group: SG-K8S-PROJECT-A-RO
+ad_project_a_rw_group: SG-K8S-PROJECT-A-RW
+
+keycloak_version: "26.8.3"
+keycloak_sha256: 93c1f35fe34d210332c54f16ce7feb6e01b4da456baa5d6700d18125b98e2641
+keycloak_host: "keycloak.{{ ad_domain }}"
+keycloak_ip: "{{ hostvars[groups['keycloak'][0]].ansible_host }}"
+keycloak_port: 8443
+keycloak_realm: onprem
+keycloak_client_id: kubernetes
+keycloak_url: "https://{{ keycloak_host }}:{{ keycloak_port }}"
+keycloak_issuer: "{{ keycloak_url }}/realms/{{ keycloak_realm }}"

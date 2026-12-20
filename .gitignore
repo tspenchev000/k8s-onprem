@@ -1,6 +1,9 @@
 # Terraform
 terraform/.terraform/
+terraform/ad/.terraform/
 terraform/*.tfstate
+terraform/ad/*.tfstate
+terraform/ad/*.tfstate.*
 terraform/*.tfstate.*
 terraform/terraform.tfvars
 terraform/.terraform.lock.hcl.bak
@@ -8,6 +11,8 @@ crash.log
 
 # Generated
 ansible/inventory/hosts.ini
+ansible/inventory/ad-hosts.ini
+ansible/inventory/auth_provider
 kubeconfig/
 
 # Secrets

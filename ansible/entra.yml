@@ -5,6 +5,8 @@
   become: true
   serial: 1
   any_errors_fatal: true
+  vars:
+    auth_issuer: "{{ entra_issuer }}"
   pre_tasks:
     - name: Entra IDs are set in group_vars/all.yml
       ansible.builtin.assert:
@@ -14,7 +16,7 @@
   tasks:
     - ansible.builtin.include_role:
         name: control_plane
-        tasks_from: entra-apiserver.yml
+        tasks_from: auth-apiserver.yml
 
 - name: RBAC and user kubeconfig
   hosts: masters[0]

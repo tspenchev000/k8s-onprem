@@ -1,18 +1,20 @@
 ---
 # Run one master at a time: the API server on that node restarts.
-- name: Entra discovery document is reachable from this node
+# auth_issuer and auth_ca_path come from entra.yml / ad.yml.
+- name: Discovery document is reachable from this node
   ansible.builtin.uri:
-    url: "{{ entra_issuer }}/.well-known/openid-configuration"
+    url: "{{ auth_issuer }}/.well-known/openid-configuration"
+    ca_path: "{{ auth_ca_path | default(omit) }}"
     return_content: true
-  register: entra_discovery
-  failed_when: entra_discovery.status != 200 or entra_discovery.json.issuer != entra_issuer
+  register: auth_discovery
+  failed_when: auth_discovery.status != 200 or auth_discovery.json.issuer != auth_issuer
 
 - name: Authentication config file
-  ansible.builtin.include_tasks: entra-auth-file.yml
+  ansible.builtin.include_tasks: auth-file.yml
 
 - name: Public API certificate files
   ansible.builtin.include_tasks: api-tls-files.yml
-  when: api_tls_enabled | bool
+  when: api_sni_enabled | bool
 
 - name: kubeadm version
   ansible.builtin.command: kubeadm version -o short
@@ -30,10 +32,10 @@
   changed_when: false
 
 # [k] stops pgrep from matching this shell's own command line.
-- name: Wait for the API server to run with the Entra config
+- name: Wait for the API server to run with the new config
   ansible.builtin.shell: >-
-    pgrep -f '[k]ube-apiserver.*--authentication-config=' >/dev/null &&
-    pgrep -f '[k]ube-apiserver.*{{ "--tls-sni-cert-key=" if api_tls_enabled | bool else "" }}' >/dev/null &&
+    pgrep -f '[k]ube-apiserver.*--authentication-config={{ auth_config_file }}' >/dev/null &&
+    pgrep -f '[k]ube-apiserver.*{{ "--tls-sni-cert-key=" if api_sni_enabled | bool else "" }}' >/dev/null &&
     curl -fsk --max-time 5 https://{{ ansible_host }}:{{ api_port }}/readyz
   register: apiserver_ready
   until: apiserver_ready.rc == 0

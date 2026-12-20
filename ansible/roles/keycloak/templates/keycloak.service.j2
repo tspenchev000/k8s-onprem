@@ -1,0 +1,21 @@
+[Unit]
+Description=Keycloak {{ keycloak_version }}
+Wants=network-online.target
+After=network-online.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=keycloak
+Group=keycloak
+EnvironmentFile=/etc/keycloak/bootstrap.env
+ExecStart=/opt/keycloak/bin/kc.sh --config-file=/etc/keycloak/keycloak.conf start
+# Java exits with 143 on a normal stop.
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
