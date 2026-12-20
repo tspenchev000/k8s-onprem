@@ -147,9 +147,20 @@ Back up `~/.k8s-ad/`: it also holds the private CA key.
 
 ### Signing in
 
-1. Copy `kubeconfig/ad-user.conf` to the PC and set `KUBECONFIG` to it.
+1. Install `kubectl` and the [oidc-login plugin](https://github.com/int128/kubelogin), then download the kubeconfig. Never use `curl -k` here: a forged kubeconfig can run programs on your PC.
+
+   ```bash
+   # Linux / macOS (needs jq)
+   mkdir -p ~/.kube
+   curl -fsS https://k8s.zoroto.net:6443/api/v1/namespaces/kube-public/configmaps/ad-kubeconfig | jq -r .data.config > ~/.kube/ad.conf
+   export KUBECONFIG=~/.kube/ad.conf
+   # The private CA, for step 3
+   sed -n 's/.*--certificate-authority-data=//p' ~/.kube/ad.conf | base64 -d > ~/ad-ca.crt
+   ```
+
+   The download needs the Let's Encrypt certificate in `~/k8s-api-tls/` on the Ubuntu host when `deploy.sh ad` runs. Without it, hand out `kubeconfig/ad-user.conf` yourself. If the certificate expires later, only the download stops working.
 2. Make `keycloak.ad.zoroto.net` resolve to 192.168.9.152: add a conditional forwarder for `ad.zoroto.net` to 192.168.9.151 on your DNS server, or a line in the PC's hosts file. The PC must reach 192.168.9.152:8443 and 192.168.9.110:6443.
-3. Import `~/.k8s-ad/ca.crt` as a trusted root, or the browser shows a certificate warning. In a real domain, use Group Policy.
+3. Import the private CA (`ad-ca.crt` above, or `~/.k8s-ad/ca.crt` on the Ubuntu host) as a trusted root in the browser, or the browser shows a certificate warning. In a real domain, use Group Policy.
 4. Run `kubectl get pods`. On a machine without a browser, add `--grant-type=device-code` to the `args` in the kubeconfig.
 
 Group changes in AD reach new sign-ins in about a minute. A token that was already issued stays valid for up to 5 minutes.

@@ -28,8 +28,9 @@ local_kubeconfig: "{{ playbook_dir }}/../kubeconfig/admin.conf"
 auth_provider: entra
 auth_enabled: "{{ auth_provider == 'ad' or entra_enabled | bool }}"
 auth_config_file: "/etc/kubernetes/auth/{{ auth_provider }}-auth.yaml"
-# Only the Entra setup uses the Let's Encrypt certificate. AD users trust the cluster's own CA.
-api_sni_enabled: "{{ auth_provider == 'entra' and entra_enabled | bool and api_tls_enabled | bool }}"
+# Serve the Let's Encrypt certificate for api_public_host, so users can download their kubeconfig.
+# Required for Entra. With AD it's optional: used if the file exists, and only for the download.
+api_sni_enabled: "{{ api_tls_enabled | bool and (entra_enabled | bool or (auth_provider == 'ad' and (api_tls_cert | expanduser) is file)) }}"
 # Group names as Kubernetes sees them.
 project_a_ro_group: "{{ 'ad:' ~ ad_project_a_ro_group if auth_provider == 'ad' else 'entra:' ~ entra_project_a_ro_group_id }}"
 project_a_rw_group: "{{ 'ad:' ~ ad_project_a_rw_group if auth_provider == 'ad' else ('entra:' ~ entra_project_a_rw_group_id if entra_project_a_rw_group_id else '') }}"
