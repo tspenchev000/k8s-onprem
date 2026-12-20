@@ -145,6 +145,17 @@ cat ~/.k8s-ad/keycloak-admin.password                   # "admin" in the Keycloa
 
 Back up `~/.k8s-ad/`: it also holds the private CA key.
 
+### Cluster administrators
+
+Members of the AD group `SG-K8S-ADMINS` control the whole cluster. `deploy.sh ad` creates it empty. Use personal accounts, not the test users, and fill in the names and email, which Keycloak requires:
+
+```bash
+ssh -t ansible@192.168.9.151 "sudo samba-tool user create YOURNAME --userou=OU=Staff --given-name=First --surname=Last --mail-address=YOURNAME@ad.zoroto.net"
+ssh ansible@192.168.9.151 "sudo samba-tool group addmembers SG-K8S-ADMINS YOURNAME"
+```
+
+Keep `admin.conf` for emergencies, such as Keycloak being down.
+
 ### Signing in
 
 1. Install `kubectl` and the [oidc-login plugin](https://github.com/int128/kubelogin), then download the kubeconfig. Never use `curl -k` here: a forged kubeconfig can run programs on your PC.

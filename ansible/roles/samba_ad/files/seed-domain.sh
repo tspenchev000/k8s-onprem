@@ -12,8 +12,9 @@ user() { # name password extra-options...
   samba-tool user create "$name" "$password" "$@"
   echo "created $name"
 }
-group() { # name members
+group() { # name [member]
   samba-tool group show "$1" >/dev/null 2>&1 || { samba-tool group add "$1" --groupou=OU=Groups; echo "created $1"; }
+  [[ -n "${2:-}" ]] || return 0
   samba-tool group listmembers "$1" | grep -qxF "$2" || { samba-tool group addmembers "$1" "$2"; echo "created member $2"; }
 }
 
@@ -35,3 +36,5 @@ group "$RW_GROUP" bob
 # dave gets read access through a nested group; carol is in no group.
 group SG-TEAM-SUPPORT dave
 group "$RO_GROUP" SG-TEAM-SUPPORT
+# Cluster administrators: no test user, members are added by hand.
+group "$ADMINS_GROUP"

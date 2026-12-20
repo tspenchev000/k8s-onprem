@@ -131,6 +131,7 @@
     TEST_PASSWORD: "{{ ad_test_password }}"
     RO_GROUP: "{{ ad_project_a_ro_group }}"
     RW_GROUP: "{{ ad_project_a_rw_group }}"
+    ADMINS_GROUP: "{{ ad_admins_group }}"
   no_log: true
   register: seed
   changed_when: "'created' in seed.stdout"

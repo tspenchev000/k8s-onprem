@@ -2,6 +2,17 @@
 - name: RBAC and saved API server settings
   ansible.builtin.include_tasks: auth-finalize.yml
 
+- name: Cluster administrators
+  ansible.builtin.command:
+    cmd: kubectl apply -f -
+    stdin: "{{ lookup('template', 'rbac-ad-admins.yaml.j2') }}"
+  environment: { KUBECONFIG: /etc/kubernetes/admin.conf }
+  register: admins_apply
+  until: admins_apply.rc == 0
+  retries: 12
+  delay: 5
+  changed_when: "'created' in admins_apply.stdout or 'configured' in admins_apply.stdout"
+
 - name: Write the user kubeconfig on the automation host
   ansible.builtin.template:
     src: ad-user.conf.j2

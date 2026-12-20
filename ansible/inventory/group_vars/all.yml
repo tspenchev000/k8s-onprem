@@ -78,6 +78,8 @@ ad_bind_upn: "{{ ad_bind_user }}@{{ ad_domain }}"
 ad_bind_password: "{{ lookup('password', ad_secrets_dir ~ '/svc-keycloak.password length=24 chars=ascii_letters,digits') }}-1"
 ad_project_a_ro_group: SG-K8S-PROJECT-A-RO
 ad_project_a_rw_group: SG-K8S-PROJECT-A-RW
+# Full control of the cluster. Created empty: add members in AD.
+ad_admins_group: SG-K8S-ADMINS
 
 keycloak_version: "26.8.3"
 keycloak_sha256: 93c1f35fe34d210332c54f16ce7feb6e01b4da456baa5d6700d18125b98e2641
