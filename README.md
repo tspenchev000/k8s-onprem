@@ -64,8 +64,10 @@ kubectl get nodes -o wide
 kubectl get pods -A
 ```
 
+Then turn on one sign-in method: [Entra ID](#entra-id-sign-in-step-2) or [AD and Keycloak](#on-prem-sign-in-with-ad-and-keycloak-step-3). Both need the [wildcard certificate](#domain-and-certificate). With the default settings, `deploy.sh` and `deploy.sh k8s` already need it too.
+
 `deploy.sh k8s` can be re-run safely: nodes that are already initialised or joined are skipped.
-To tear everything down, run `bash scripts/destroy.sh`.
+To tear everything down, run `bash scripts/destroy.sh ad` (if you have the AD VMs), then `bash scripts/destroy.sh`.
 
 ## Domain and certificate
 
@@ -148,6 +150,13 @@ On a new cluster that never uses Entra, run `deploy.sh infra`, then `AUTH_PROVID
 
 An AD domain can't be renamed. If the VMs still hold `ad.zoroto.net`, `deploy.sh ad` stops before changing anything on the servers. Then run `destroy.sh ad` and `deploy.sh ad`: this deletes the old domain, including accounts you created by hand.
 
+How a sign-in works:
+
+1. `kubectl` starts the oidc-login plugin, which opens Keycloak in the browser.
+2. Keycloak checks the password against AD over LDAPS and reads the user's groups named `SG-K8S-*`, including nested ones.
+3. Keycloak issues an ID token with the username and groups, valid for 5 minutes. The plugin renews it by itself during the session, for up to 10 hours.
+4. The API server verifies the token with Keycloak's public keys. It sees the user as `ad:alice` and the groups as `ad:SG-K8S-...`, and RBAC decides what they may do.
+
 ### Test users
 
 | User | AD group | Access to `project-a` |
@@ -168,6 +177,21 @@ cat ~/.k8s-ad/keycloak-admin.password                   # "admin" in the Keycloa
 ```
 
 Back up `~/.k8s-ad/`.
+
+### Managing users
+
+AD accounts and groups are managed on the domain controller (`ssh ansible@192.168.9.151`):
+
+```bash
+sudo samba-tool user create NAME --userou=OU=Staff --given-name=First --surname=Last --mail-address=NAME@zone21.zoroto.net
+sudo samba-tool group addmembers SG-K8S-PROJECT-A-RO NAME       # or SG-K8S-PROJECT-A-RW
+sudo samba-tool group removemembers SG-K8S-PROJECT-A-RO NAME
+sudo samba-tool group listmembers SG-K8S-PROJECT-A-RO
+sudo samba-tool user setpassword NAME
+sudo samba-tool user disable NAME
+```
+
+The Keycloak web console is `https://key-ad.zone21.zoroto.net:8443/admin` (user `admin`). Use it to look at sessions and settings only: `deploy.sh ad` rebuilds the `onprem` realm whenever `realm.json.j2` changes, so make changes there.
 
 ### Cluster administrators
 
@@ -191,6 +215,13 @@ Keep `admin.conf` for emergencies, such as Keycloak being down.
    export KUBECONFIG=~/.kube/ad.conf
    ```
 
+   ```powershell
+   # Windows PowerShell
+   mkdir -Force $HOME\.kube
+   (irm https://k8s.zone21.zoroto.net:6443/api/v1/namespaces/kube-public/configmaps/ad-kubeconfig).data.config | Set-Content $HOME\.kube\ad.conf
+   $env:KUBECONFIG = "$HOME\.kube\ad.conf"
+   ```
+
 2. Make sure the PC resolves `key-ad.zone21.zoroto.net` to 192.168.9.152 and can reach 192.168.9.152:8443 and 192.168.9.110:6443. Don't forward all of `zone21.zoroto.net` to the domain controller: it knows only its own records, so other names in the zone would stop resolving.
 3. Run `kubectl get pods`. On a machine without a browser, add `--grant-type=device-code` to the `args` in the kubeconfig.
 
@@ -212,6 +243,7 @@ terraform/   Proxmox VMs (cloud image download, 6 VMs, cloud-init) and generatio
 ansible/     site.yml: node prep (common), kubeadm init/join + kube-vip + Calico (control_plane), workers
              entra.yml: Entra ID sign-in and project-a RBAC
              ad.yml: Samba AD, Keycloak and the same RBAC; offline.yml: blocks the internet for test-ad.sh
+CLAUDE.md    project status and conventions for Claude Code
 scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-renewal.sh, renew-cert.sh, test-ad.sh,
              proxmox.env.example
 ```
@@ -221,6 +253,9 @@ scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-
 * **Terraform fails with an SSH error on the disk import.** Check that `PROXMOX_VE_SSH_USERNAME`/`PROXMOX_VE_SSH_PASSWORD` are set, and that `ssh root@192.168.1.250` works from the Ubuntu host.
 * **Ansible can't reach the VMs.** The Ubuntu host (192.168.88.x) needs a route to the VM subnet. Run `ssh ansible@192.168.9.111` to test.
 * **The VIP doesn't answer.** Run `kubectl -n kube-system logs kube-vip-k8s-master-01`. The VIP must be in the same L2 segment as the masters.
+* **AD sign-in fails.** Run `bash scripts/test-ad.sh` on the Ubuntu host: it shows which user and which check fails. Logs: `sudo journalctl -u keycloak` on 192.168.9.152 and `sudo journalctl -u samba-ad-dc` on 192.168.9.151.
+* **AD sign-in works, but `kubectl` says `Forbidden`.** The user is in no `SG-K8S-*` group, or the group changed after the token was issued. `kubectl auth whoami` shows the groups that Kubernetes sees.
+* **`kubectl` says `Unauthorized`.** Compare the clocks (`timedatectl`) on the masters and Keycloak, and check that the masters reach `https://key-ad.zone21.zoroto.net:8443`.
 * Console login: every VM has a serial console. On Proxmox, run `qm terminal 10111`.
 
 ## Certificate renewal
