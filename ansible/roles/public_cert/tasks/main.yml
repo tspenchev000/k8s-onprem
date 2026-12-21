@@ -1,0 +1,20 @@
+---
+# Check the wildcard certificate on the automation host before it's copied anywhere.
+# public_cert_hosts: the names it must be valid for.
+- name: The certificate is trusted, matches its key and is valid for {{ public_cert_hosts | join(', ') }}
+  ansible.builtin.shell: |
+    set -eu
+    [ -r "$CERT" ] && [ -r "$KEY" ] || { echo "Missing $CERT or $KEY"; exit 1; }
+    openssl x509 -in "$CERT" -noout -checkend 86400 || { echo "Certificate expires within a day"; exit 1; }
+    for host in $HOSTS; do
+      openssl x509 -in "$CERT" -noout -checkhost "$host" | grep -q 'does match' || { echo "Certificate is not for $host"; exit 1; }
+    done
+    [ "$(openssl x509 -in "$CERT" -noout -pubkey)" = "$(openssl pkey -in "$KEY" -passin pass: -pubout)" ] || { echo "Key does not match the certificate, or has a passphrase"; exit 1; }
+    openssl verify -untrusted "$CERT" "$CERT" || { echo "Not publicly trusted, or $CERT lacks the intermediate certificate (it must come after the server certificate)"; exit 1; }
+  environment:
+    CERT: "{{ public_tls_cert | expanduser }}"
+    KEY: "{{ public_tls_key | expanduser }}"
+    HOSTS: "{{ public_cert_hosts | join(' ') }}"
+  changed_when: false
+  delegate_to: localhost
+  become: false

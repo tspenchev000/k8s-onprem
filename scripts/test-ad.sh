@@ -35,7 +35,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-kc_curl() { curl -sS --max-time 30 --cacert "$secrets/ca.crt" --resolve "$hostport:$keycloak_ip" "$@"; }
+kc_curl() { curl -sS --max-time 30 --resolve "$hostport:$keycloak_ip" "$@"; }
 
 # Prints an ID token, or nothing if the sign-in is refused.
 sign_in() { # user password
@@ -100,6 +100,11 @@ bob yes yes yes no
 carol no no no no
 dave yes no no no
 USERS
+
+domain="${hostport%%:*}"
+domain="${domain#*.}"
+echo "alice@$domain"
+check "sign-in with the full name" accepted "$([[ -n "$(sign_in "alice@$domain" "$password")" ]] && echo accepted || echo refused)"
 
 echo "wrong password"
 check "sign-in" refused "$([[ -z "$(sign_in alice "wrong-$password")" ]] && echo refused || echo accepted)"

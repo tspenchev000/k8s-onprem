@@ -8,7 +8,7 @@ http-enabled=false
 https-port={{ keycloak_port }}
 https-certificate-file=/etc/keycloak/keycloak.crt
 https-certificate-key-file=/etc/keycloak/keycloak.key
-# Trust the private CA for LDAPS to the domain controller.
-truststore-paths=/etc/keycloak/ca.crt
+# Trust the public CAs for LDAPS to the domain controller.
+truststore-paths=/etc/ssl/certs/ca-certificates.crt
 # A single server: no cluster cache.
 cache=local

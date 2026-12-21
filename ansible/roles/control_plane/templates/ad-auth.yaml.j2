@@ -5,7 +5,6 @@ jwt:
       url: {{ keycloak_issuer }}
       audiences:
         - {{ keycloak_client_id }}
-      certificateAuthority: {{ lookup('file', ad_secrets_dir ~ '/ca.crt') | to_json }}
     claimMappings:
       username:
         claim: preferred_username

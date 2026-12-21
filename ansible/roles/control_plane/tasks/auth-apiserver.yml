@@ -1,10 +1,9 @@
 ---
 # Run one master at a time: the API server on that node restarts.
-# auth_issuer and auth_ca_path come from entra.yml / ad.yml.
+# auth_issuer comes from entra.yml / ad.yml.
 - name: Discovery document is reachable from this node
   ansible.builtin.uri:
     url: "{{ auth_issuer }}/.well-known/openid-configuration"
-    ca_path: "{{ auth_ca_path | default(omit) }}"
     return_content: true
   register: auth_discovery
   failed_when: auth_discovery.status != 200 or auth_discovery.json.issuer != auth_issuer

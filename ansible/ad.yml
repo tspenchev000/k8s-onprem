@@ -1,16 +1,25 @@
 ---
 # Step 3: on-prem sign-in on an existing cluster. Run it with scripts/deploy.sh ad.
-- name: Private CA and server certificates
+- name: Passwords folder and certificate on the automation host
   hosts: localhost
   connection: local
   gather_facts: false
-  roles:
-    - ad_ca
+  tasks:
+    - name: Secrets dir
+      ansible.builtin.file:
+        path: "{{ ad_secrets_dir | expanduser }}"
+        state: directory
+        mode: "0700"
+    - ansible.builtin.include_role:
+        name: public_cert
+      vars:
+        public_cert_hosts: ["{{ api_public_host }}", "{{ keycloak_host }}", "{{ ad_dc_host }}"]
 
 - name: Prepare the identity servers
   hosts: identity
   become: true
   gather_facts: false
+  any_errors_fatal: true
   tasks:
     - name: Wait for SSH
       ansible.builtin.wait_for_connection:
@@ -19,9 +28,19 @@
       ansible.builtin.command: cloud-init status --wait
       changed_when: false
       failed_when: false
+    # An AD domain can't be renamed here. Stop before anything is changed.
+    - name: An existing domain has the name {{ ad_domain }}
+      ansible.builtin.shell: |
+        [ -e /var/lib/samba/private/sam.ldb ] || exit 0
+        realm="$(sed -n 's/^[[:space:]]*realm[[:space:]]*=[[:space:]]*//p' /etc/samba/smb.conf)"
+        [ "$realm" = "{{ ad_domain | upper }}" ] || {
+          echo "The DC holds the domain $realm, not {{ ad_domain }}. Recreate it: destroy.sh ad, then deploy.sh ad (deletes accounts made by hand)"
+          exit 1
+        }
+      changed_when: false
+      when: inventory_hostname in groups['ad_dc']
     - ansible.builtin.include_role:
-        name: ad_ca
-        tasks_from: hosts-entries.yml
+        name: identity_hosts
 
 - name: Active Directory domain controller (Samba)
   hosts: ad_dc
@@ -42,21 +61,9 @@
   any_errors_fatal: true
   vars:
     auth_issuer: "{{ keycloak_issuer }}"
-    auth_ca_path: /etc/kubernetes/auth/ad-ca.crt
   tasks:
     - ansible.builtin.include_role:
-        name: ad_ca
-        tasks_from: hosts-entries.yml
-    - name: Auth dir
-      ansible.builtin.file:
-        path: /etc/kubernetes/auth
-        state: directory
-        mode: "0700"
-    - name: CA of the identity servers
-      ansible.builtin.copy:
-        src: "{{ ad_secrets_dir | expanduser }}/ca.crt"
-        dest: "{{ auth_ca_path }}"
-        mode: "0644"
+        name: identity_hosts
     - ansible.builtin.include_role:
         name: control_plane
         tasks_from: auth-apiserver.yml

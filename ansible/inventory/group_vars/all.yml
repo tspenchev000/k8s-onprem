@@ -14,10 +14,19 @@ api_port: 6443
 pod_cidr: "10.244.0.0/16"
 service_cidr: "10.96.0.0/12"
 
-# Extra names in the API server certificate - k8s.zoroto.net is added now so
-# the cluster is ready for external access / Entra OIDC (step 2) without re-issuing certs.
+# ---------- Domain and certificate ----------
+# All public names are directly under this domain, because the wildcard certificate covers one level only.
+base_domain: zone21.zoroto.net
+# Publicly trusted certificate for *.base_domain on the automation host: server certificate first, then
+# the intermediates. Used by the API servers, Keycloak and the DC. After replacing it: deploy.sh cert
+public_tls_cert: "~/k8s-api-tls/star.{{ base_domain }}.fullchain.pem"
+public_tls_key: "~/k8s-api-tls/star.{{ base_domain }}.key.pem"
+# Name users connect to.
+api_public_host: "k8s.{{ base_domain }}"
+
+# Extra names in the API server's own (kubeadm) certificate.
 api_extra_sans:
-  - k8s.zoroto.net
+  - "{{ api_public_host }}"
 
 # Where admin kubeconfig is copied on the automation host
 local_kubeconfig: "{{ playbook_dir }}/../kubeconfig/admin.conf"
@@ -28,9 +37,9 @@ local_kubeconfig: "{{ playbook_dir }}/../kubeconfig/admin.conf"
 auth_provider: entra
 auth_enabled: "{{ auth_provider == 'ad' or entra_enabled | bool }}"
 auth_config_file: "/etc/kubernetes/auth/{{ auth_provider }}-auth.yaml"
-# Serve the Let's Encrypt certificate for api_public_host, so users can download their kubeconfig.
-# Required for Entra. With AD it's optional: used if the file exists, and only for the download.
-api_sni_enabled: "{{ api_tls_enabled | bool and (entra_enabled | bool or (auth_provider == 'ad' and (api_tls_cert | expanduser) is file)) }}"
+# Serve the public certificate for api_public_host, so users can download their kubeconfig.
+api_tls_enabled: true
+api_sni_enabled: "{{ api_tls_enabled | bool and auth_enabled | bool }}"
 # Group names as Kubernetes sees them.
 project_a_ro_group: "{{ 'ad:' ~ ad_project_a_ro_group if auth_provider == 'ad' else 'entra:' ~ entra_project_a_ro_group_id }}"
 project_a_rw_group: "{{ 'ad:' ~ ad_project_a_rw_group if auth_provider == 'ad' else ('entra:' ~ entra_project_a_rw_group_id if entra_project_a_rw_group_id else '') }}"
@@ -44,24 +53,18 @@ entra_project_a_rw_group_id: "4ca5fa43-29d7-45cd-8fa8-83cad3537cd8" # object ID 
 entra_enabled: "{{ auth_provider == 'entra' and entra_tenant_id | length > 0 }}"
 # Fixed by Microsoft: workforce tenants can't use a custom domain as the issuer.
 entra_issuer: "https://login.microsoftonline.com/{{ entra_tenant_id }}/v2.0"
-# Name users connect to, written to the user kubeconfig. Must be in the API certificate SANs.
-api_public_host: k8s.zoroto.net
 entra_api_server: "https://{{ api_public_host }}:{{ api_port }}"
-# Publicly trusted certificate (Let's Encrypt) for api_public_host, read from the automation host.
-# Needed for the kubeconfig download. Renewed by scripts/renew-cert.sh, which writes these paths.
-api_tls_enabled: true
-api_tls_cert: "~/k8s-api-tls/fullchain.pem"
-api_tls_key: "~/k8s-api-tls/privkey.pem"
 
 # ---------- Step 3: on-prem sign-in (Active Directory + Keycloak) ----------
-# Passwords and the private CA are generated on the automation host, never in the repo.
+# Passwords are generated on the automation host, never in the repo.
 ad_secrets_dir: "~/.k8s-ad"
 # "-1" at the end satisfies the AD password policy (digit and symbol).
 ad_admin_password: "{{ lookup('password', ad_secrets_dir ~ '/ad-administrator.password length=24 chars=ascii_letters,digits') }}-1"
 ad_test_password: "{{ lookup('password', ad_secrets_dir ~ '/test-users.password length=16 chars=ascii_letters,digits') }}-1"
 keycloak_db_password: "{{ lookup('password', ad_secrets_dir ~ '/keycloak-db.password length=32 chars=ascii_letters,digits') }}"
 keycloak_admin_password: "{{ lookup('password', ad_secrets_dir ~ '/keycloak-admin.password length=24 chars=ascii_letters,digits') }}"
-ad_domain: ad.zoroto.net
+# Users are NAME@this. An existing domain can't be renamed: destroy.sh ad, then deploy.sh ad.
+ad_domain: "{{ base_domain }}"
 ad_netbios: ZOROTOAD
 ad_base_dn: "DC={{ ad_domain.split('.') | join(',DC=') }}"
 ad_dc_host: "dc-01.{{ ad_domain }}"
@@ -83,7 +86,7 @@ ad_admins_group: SG-K8S-ADMINS
 
 keycloak_version: "26.8.3"
 keycloak_sha256: 93c1f35fe34d210332c54f16ce7feb6e01b4da456baa5d6700d18125b98e2641
-keycloak_host: "keycloak.{{ ad_domain }}"
+keycloak_host: "key-ad.{{ base_domain }}"
 keycloak_ip: "{{ hostvars[groups['keycloak'][0]].ansible_host }}"
 keycloak_port: 8443
 keycloak_realm: onprem

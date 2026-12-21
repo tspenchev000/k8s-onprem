@@ -51,16 +51,7 @@
     mode: "0700"
 
 - name: LDAPS certificate
-  ansible.builtin.copy:
-    src: "{{ ad_secrets_dir | expanduser }}/{{ item.src }}"
-    dest: "/etc/samba/tls/{{ item.dest }}"
-    mode: "0600"
-  diff: false
-  loop:
-    - { src: ca.crt, dest: ca.crt }
-    - { src: dc.crt, dest: tls.crt }
-    - { src: dc.key, dest: tls.key }
-  notify: Restart Samba
+  ansible.builtin.import_tasks: tls.yml
 
 - name: smb.conf
   ansible.builtin.template:
@@ -105,19 +96,23 @@
 
 - name: LDAPS answers with a trusted certificate
   ansible.builtin.command: ldapsearch -x -H ldaps://{{ ad_dc_host }} -s base -b "" defaultNamingContext
-  environment: { LDAPTLS_CACERT: /etc/samba/tls/ca.crt }
+  environment: { LDAPTLS_CACERT: /etc/ssl/certs/ca-certificates.crt }
   register: ldaps
   until: ldaps.rc == 0
   retries: 24
   delay: 5
   changed_when: false
 
-- name: DNS record for Keycloak
+# This DC answers for all of {{ ad_domain }}, so it must know the other names in it too.
+- name: DNS records for Keycloak and the API
   ansible.builtin.shell: |
     set -eu
-    records="$(samba-tool dns query 127.0.0.1 {{ ad_domain }} {{ keycloak_host.split('.')[0] }} A -P 2>/dev/null || true)"
-    if echo "$records" | grep -qF 'A: {{ keycloak_ip }} '; then echo unchanged; exit 0; fi
-    samba-tool dns add 127.0.0.1 {{ ad_domain }} {{ keycloak_host.split('.')[0] }} A {{ keycloak_ip }} -P
+    records="$(samba-tool dns query 127.0.0.1 {{ ad_domain }} {{ item.host.split('.')[0] }} A -P 2>/dev/null || true)"
+    if echo "$records" | grep -qF 'A: {{ item.ip }} '; then echo unchanged; exit 0; fi
+    samba-tool dns add 127.0.0.1 {{ ad_domain }} {{ item.host.split('.')[0] }} A {{ item.ip }} -P
+  loop:
+    - { host: "{{ keycloak_host }}", ip: "{{ keycloak_ip }}" }
+    - { host: "{{ api_public_host }}", ip: "{{ hostvars[groups['masters'][0]].api_vip }}" }
   register: dns_record
   changed_when: "'unchanged' not in dns_record.stdout"
 

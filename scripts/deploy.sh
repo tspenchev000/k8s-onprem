@@ -5,8 +5,8 @@ cd "$(dirname "$0")/.."
 
 step="${1:-all}"
 case "$step" in
-  all | infra | k8s | entra | ad) ;;
-  *) echo "Usage: $0 [all|infra|k8s|entra|ad]" >&2; exit 1 ;;
+  all | infra | k8s | entra | ad | cert) ;;
+  *) echo "Usage: $0 [all|infra|k8s|entra|ad|cert]" >&2; exit 1 ;;
 esac
 
 if [[ "$step" == "all" || "$step" == "infra" || "$step" == "ad" ]]; then
@@ -58,7 +58,11 @@ if [[ "$step" == "ad" ]]; then
   echo
   echo "AD sign-in enabled (Entra sign-in is now off)."
   echo "  Kubeconfig for users:  $(pwd)/kubeconfig/ad-user.conf"
-  [[ -f "$HOME/k8s-api-tls/fullchain.pem" ]] || echo "  No download for users: there is no certificate in ~/k8s-api-tls (see README)"
-  echo "  Passwords and CA:      ~/.k8s-ad/"
+  echo "  Passwords:             ~/.k8s-ad/"
   echo "  Test it:               bash scripts/test-ad.sh --offline"
+fi
+
+# After replacing the wildcard certificate in ~/k8s-api-tls.
+if [[ "$step" == "cert" ]]; then
+  playbook cert.yml "$provider"
 fi

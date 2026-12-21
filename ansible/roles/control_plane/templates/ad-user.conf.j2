@@ -28,4 +28,3 @@ users:
           - --oidc-client-id={{ keycloak_client_id }}
           - --oidc-extra-scope=profile
           - --oidc-pkce-method=S256
-          - --certificate-authority-data={{ lookup('file', ad_secrets_dir ~ '/ca.crt', rstrip=False) | b64encode }}

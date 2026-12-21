@@ -59,7 +59,7 @@ variable "dns_servers" {
 
 variable "dns_domain" {
   type    = string
-  default = "zoroto.net"
+  default = "zone21.zoroto.net"
 }
 
 variable "api_vip_host" {

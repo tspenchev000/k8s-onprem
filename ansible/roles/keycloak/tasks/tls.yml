@@ -1,0 +1,13 @@
+---
+- name: Certificate of {{ keycloak_host }}
+  ansible.builtin.copy:
+    src: "{{ item.src | expanduser }}"
+    dest: "/etc/keycloak/{{ item.dest }}"
+    owner: root
+    group: keycloak
+    mode: "0640"
+  diff: false
+  loop:
+    - { src: "{{ public_tls_cert }}", dest: keycloak.crt }
+    - { src: "{{ public_tls_key }}", dest: keycloak.key }
+  notify: Restart Keycloak

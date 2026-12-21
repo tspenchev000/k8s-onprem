@@ -1,6 +1,6 @@
 ---
-# Copy the public API certificate to the masters (run by scripts/renew-cert.sh).
-# kube-apiserver picks the new files up by itself, without a restart.
+# Copy a renewed wildcard certificate to all servers that use it. Run it with scripts/deploy.sh cert.
+# kube-apiserver picks the new files up by itself. Samba and Keycloak restart if the files changed.
 - name: Public API certificate
   hosts: masters
   become: true
@@ -29,3 +29,26 @@
       delay: 5
       changed_when: false
       when: sni_enabled.rc == 0
+
+# Skipped when these VMs don't exist.
+- name: LDAPS certificate of the domain controller
+  hosts: ad_dc
+  become: true
+  gather_facts: false
+  tasks:
+    - ansible.builtin.include_role:
+        name: samba_ad
+        tasks_from: tls.yml
+
+- name: Keycloak certificate
+  hosts: keycloak
+  become: true
+  gather_facts: false
+  tasks:
+    - ansible.builtin.include_role:
+        name: public_cert
+      vars:
+        public_cert_hosts: ["{{ keycloak_host }}"]
+    - ansible.builtin.include_role:
+        name: keycloak
+        tasks_from: tls.yml

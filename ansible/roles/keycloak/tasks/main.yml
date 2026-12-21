@@ -45,16 +45,8 @@
     group: keycloak
     mode: "0750"
 
-- name: Certificates
-  ansible.builtin.copy:
-    src: "{{ ad_secrets_dir | expanduser }}/{{ item }}"
-    dest: "/etc/keycloak/{{ item }}"
-    owner: root
-    group: keycloak
-    mode: "0640"
-  diff: false
-  loop: [ca.crt, keycloak.crt, keycloak.key]
-  notify: Restart Keycloak
+- name: Certificate
+  ansible.builtin.import_tasks: tls.yml
 
 - name: Start PostgreSQL
   ansible.builtin.systemd:
@@ -158,7 +150,6 @@
 - name: Keycloak answers with the right issuer
   ansible.builtin.uri:
     url: "{{ keycloak_issuer }}/.well-known/openid-configuration"
-    ca_path: /etc/keycloak/ca.crt
   register: discovery
   until: discovery.status == 200 and discovery.json.issuer == keycloak_issuer
   retries: 60

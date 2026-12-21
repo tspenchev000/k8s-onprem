@@ -26,7 +26,7 @@ Step 3 is the fully on-prem alternative: sign-in through Active Directory and Ke
 | Container runtime | containerd 2.4 + runc |
 | API high availability | kube-vip static pods holding a VIP |
 | CNI | Calico 3.33 (operator), pod CIDR `10.244.0.0/16` |
-| API certificate SANs | VIP, master IPs and names, `k8s.zoroto.net` (ready for step 2) |
+| API certificate SANs | VIP, master IPs and names, `k8s.zone21.zoroto.net` |
 
 ## Prerequisites
 
@@ -67,13 +67,33 @@ kubectl get pods -A
 `deploy.sh k8s` can be re-run safely: nodes that are already initialised or joined are skipped.
 To tear everything down, run `bash scripts/destroy.sh`.
 
+## Domain and certificate
+
+Everything uses `zone21.zoroto.net` (`base_domain` in `ansible/inventory/group_vars/all.yml`) and one publicly trusted wildcard certificate for `*.zone21.zoroto.net`.
+
+Before `deploy.sh entra` or `deploy.sh ad`, put these files on the Ubuntu host:
+
+```
+~/k8s-api-tls/star.zone21.zoroto.net.fullchain.pem    # server certificate first, then the intermediates
+~/k8s-api-tls/star.zone21.zoroto.net.key.pem          # without a passphrase; chmod 600
+```
+
+| Name | Points to | Used for |
+|---|---|---|
+| `k8s.zone21.zoroto.net` | 192.168.9.110 (API VIP) | Kubernetes API, kubeconfig download |
+| `key-ad.zone21.zoroto.net` | 192.168.9.152 | Keycloak (step 3) |
+| `dc-01.zone21.zoroto.net` | 192.168.9.151 | AD domain controller (step 3). Users don't need it. |
+
+Create the first two records on your DNS server. A wildcard covers one level only, so a new name must be directly under `zone21.zoroto.net`.
+
 ## Entra ID sign-in (step 2)
 
 1. Run `bash scripts/entra-setup.sh` where the Azure CLI is signed in to the tenant. It creates the app registration and the groups `SG-K8S-PROJECT-A-RO` and `SG-K8S-PROJECT-A-RW`, and prints four IDs.
 2. Put the IDs in `ansible/inventory/group_vars/all.yml`.
-3. On the Ubuntu host, copy `scripts/acme.env.example` to `~/.k8s-acme.env`, fill in your DNS provider, and run `bash scripts/setup-cert-renewal.sh`. It gets the Let's Encrypt certificate for `k8s.zoroto.net` and installs a daily renewal timer.
-4. Run `bash scripts/deploy.sh entra`. It restarts the API servers one at a time. Certificate renewals don't restart them.
-5. Point `k8s.zoroto.net` at the API: internally to the VIP, externally to the firewall, which forwards TCP 6443 to the VIP **without TLS inspection**.
+3. In Entra, add `zone21.zoroto.net` as a custom domain, verify it with the TXT record that Entra shows, and create the users as `user11@zone21.zoroto.net`. Add them to one of the two groups.
+4. Put the wildcard certificate in place (see above).
+5. Run `bash scripts/deploy.sh entra`. It restarts the API servers one at a time.
+6. Point `k8s.zone21.zoroto.net` at the API: internally to the VIP, externally to the firewall, which forwards TCP 6443 to the VIP **without TLS inspection**.
 
 ### For users
 
@@ -82,14 +102,14 @@ Install `kubectl` and the [oidc-login plugin](https://github.com/int128/kubelogi
 ```bash
 # Linux / macOS (needs jq)
 mkdir -p ~/.kube
-curl -fsS https://k8s.zoroto.net:6443/api/v1/namespaces/kube-public/configmaps/entra-kubeconfig | jq -r .data.config > ~/.kube/entra.conf
+curl -fsS https://k8s.zone21.zoroto.net:6443/api/v1/namespaces/kube-public/configmaps/entra-kubeconfig | jq -r .data.config > ~/.kube/entra.conf
 export KUBECONFIG=~/.kube/entra.conf
 ```
 
 ```powershell
 # Windows PowerShell
 mkdir -Force $HOME\.kube
-(irm https://k8s.zoroto.net:6443/api/v1/namespaces/kube-public/configmaps/entra-kubeconfig).data.config | Set-Content $HOME\.kube\entra.conf
+(irm https://k8s.zone21.zoroto.net:6443/api/v1/namespaces/kube-public/configmaps/entra-kubeconfig).data.config | Set-Content $HOME\.kube\entra.conf
 $env:KUBECONFIG = "$HOME\.kube\entra.conf"
 ```
 
@@ -99,18 +119,18 @@ The first `kubectl` command opens the Entra sign-in. The kubeconfig is readable 
 
 Members of `SG-K8S-PROJECT-A-RO` can read `project-a`, except Secrets. Members of `SG-K8S-PROJECT-A-RW` can also deploy, change and delete workloads there, and read Secrets. Everyone else in the tenant can sign in but has no access. `admin.conf` keeps working if Entra is down.
 
-The sign-in page is always `login.microsoftonline.com`; a custom domain can only be used for usernames (`user@entra.zoroto.net`).
+The sign-in page is always `login.microsoftonline.com`; a custom domain can only be used for usernames (`user11@zone21.zoroto.net`).
 
 ## On-prem sign-in with AD and Keycloak (step 3)
 
 ```
 kubectl + oidc-login ──sign-in──> Keycloak ──LDAPS──> Active Directory (Samba AD DC)
-        └──── ID token ─────────> kube-apiserver (trusts Keycloak's issuer and the private CA)
+        └──── ID token ─────────> kube-apiserver (trusts Keycloak's issuer)
 ```
 
 | VM ID | Name | IP | Role | vCPU | RAM | Disk | Storage |
 |---|---|---|---|---|---|---|---|
-| 10151 | dc-01 | 192.168.9.151 | Samba AD DC for `ad.zoroto.net`: LDAPS, Kerberos, DNS | 2 | 2 GB | 20 GB | disk-sdb |
+| 10151 | dc-01 | 192.168.9.151 | Samba AD DC for `zone21.zoroto.net`: LDAPS, Kerberos, DNS | 2 | 2 GB | 20 GB | disk-sdb |
 | 10152 | keycloak-01 | 192.168.9.152 | Keycloak 26 on `:8443`, PostgreSQL | 2 | 3 GB | 20 GB | disk-sdc |
 
 Samba stands in for Windows AD. It uses the same protocols, so Keycloak is configured as it would be for a real domain.
@@ -124,7 +144,9 @@ bash scripts/test-ad.sh --offline       # the same with the internet blocked and
 
 `deploy.sh ad` uses an existing cluster and **replaces** Entra sign-in. `deploy.sh entra` switches back. `admin.conf` works in both cases. `destroy.sh ad` deletes only these two VMs.
 
-On a new cluster that never uses Entra, run `deploy.sh infra`, then `AUTH_PROVIDER=none bash scripts/deploy.sh k8s`, then `deploy.sh ad`. This way no Let's Encrypt certificate is needed.
+On a new cluster that never uses Entra, run `deploy.sh infra`, then `AUTH_PROVIDER=none bash scripts/deploy.sh k8s`, then `deploy.sh ad`. The wildcard certificate is needed only for the last step.
+
+An AD domain can't be renamed. If the VMs still hold `ad.zoroto.net`, `deploy.sh ad` stops before changing anything on the servers. Then run `destroy.sh ad` and `deploy.sh ad`: this deletes the old domain, including accounts you created by hand.
 
 ### Test users
 
@@ -135,6 +157,8 @@ On a new cluster that never uses Entra, run `deploy.sh infra`, then `AUTH_PROVID
 | carol | none | none |
 | dave | `SG-TEAM-SUPPORT`, nested in `SG-K8S-PROJECT-A-RO` | read, except Secrets |
 
+Sign in with the short name (`alice`) or the full one (`alice@zone21.zoroto.net`). Kubernetes sees `ad:alice` in both cases.
+
 Passwords are generated in `~/.k8s-ad/` on the Ubuntu host. For the AD accounts, add `-1` to the end of the stored value:
 
 ```bash
@@ -143,14 +167,14 @@ echo "$(cat ~/.k8s-ad/ad-administrator.password)-1"     # Administrator of the d
 cat ~/.k8s-ad/keycloak-admin.password                   # "admin" in the Keycloak web console
 ```
 
-Back up `~/.k8s-ad/`: it also holds the private CA key.
+Back up `~/.k8s-ad/`.
 
 ### Cluster administrators
 
 Members of the AD group `SG-K8S-ADMINS` control the whole cluster. `deploy.sh ad` creates it empty. Use personal accounts, not the test users, and fill in the names and email, which Keycloak requires:
 
 ```bash
-ssh -t ansible@192.168.9.151 "sudo samba-tool user create YOURNAME --userou=OU=Staff --given-name=First --surname=Last --mail-address=YOURNAME@ad.zoroto.net"
+ssh -t ansible@192.168.9.151 "sudo samba-tool user create YOURNAME --userou=OU=Staff --given-name=First --surname=Last --mail-address=YOURNAME@zone21.zoroto.net"
 ssh ansible@192.168.9.151 "sudo samba-tool group addmembers SG-K8S-ADMINS YOURNAME"
 ```
 
@@ -163,22 +187,18 @@ Keep `admin.conf` for emergencies, such as Keycloak being down.
    ```bash
    # Linux / macOS (needs jq)
    mkdir -p ~/.kube
-   curl -fsS https://k8s.zoroto.net:6443/api/v1/namespaces/kube-public/configmaps/ad-kubeconfig | jq -r .data.config > ~/.kube/ad.conf
+   curl -fsS https://k8s.zone21.zoroto.net:6443/api/v1/namespaces/kube-public/configmaps/ad-kubeconfig | jq -r .data.config > ~/.kube/ad.conf
    export KUBECONFIG=~/.kube/ad.conf
-   # The private CA, for step 3
-   sed -n 's/.*--certificate-authority-data=//p' ~/.kube/ad.conf | base64 -d > ~/ad-ca.crt
    ```
 
-   The download needs the Let's Encrypt certificate in `~/k8s-api-tls/` on the Ubuntu host when `deploy.sh ad` runs. Without it, hand out `kubeconfig/ad-user.conf` yourself. If the certificate expires later, only the download stops working.
-2. Make `keycloak.ad.zoroto.net` resolve to 192.168.9.152: add a conditional forwarder for `ad.zoroto.net` to 192.168.9.151 on your DNS server, or a line in the PC's hosts file. The PC must reach 192.168.9.152:8443 and 192.168.9.110:6443.
-3. Import the private CA (`ad-ca.crt` above, or `~/.k8s-ad/ca.crt` on the Ubuntu host) as a trusted root in the browser, or the browser shows a certificate warning. In a real domain, use Group Policy.
-4. Run `kubectl get pods`. On a machine without a browser, add `--grant-type=device-code` to the `args` in the kubeconfig.
+2. Make sure the PC resolves `key-ad.zone21.zoroto.net` to 192.168.9.152 and can reach 192.168.9.152:8443 and 192.168.9.110:6443. Don't forward all of `zone21.zoroto.net` to the domain controller: it knows only its own records, so other names in the zone would stop resolving.
+3. Run `kubectl get pods`. On a machine without a browser, add `--grant-type=device-code` to the `args` in the kubeconfig.
 
 Group changes in AD reach new sign-ins in about a minute. A token that was already issued stays valid for up to 5 minutes.
 
 ### Using a real Windows domain
 
-In `ansible/inventory/group_vars/all.yml`, change the `ad_ldap_url`, `ad_users_dn`, `ad_groups_dn`, `ad_bind_upn` and `ad_bind_password` values. The bind account only needs to be an ordinary domain user. The domain controller's LDAPS certificate must be signed by a CA that Keycloak trusts (`truststore-paths` in `keycloak.conf.j2`). Only groups named `SG-K8S-*` are read. `deploy.sh ad` still creates the Samba VM, but nothing uses it then.
+In `ansible/inventory/group_vars/all.yml`, change the `ad_ldap_url`, `ad_users_dn`, `ad_groups_dn`, `ad_bind_upn` and `ad_bind_password` values. The bind account only needs to be an ordinary domain user. The domain controller's LDAPS certificate must be signed by a CA that Keycloak trusts (for a private CA, add its file to `truststore-paths` in `keycloak.conf.j2`). Only groups named `SG-K8S-*` are read. `deploy.sh ad` still creates the Samba VM, but nothing uses it then.
 
 ### What "without internet" covers
 
@@ -193,7 +213,7 @@ ansible/     site.yml: node prep (common), kubeadm init/join + kube-vip + Calico
              entra.yml: Entra ID sign-in and project-a RBAC
              ad.yml: Samba AD, Keycloak and the same RBAC; offline.yml: blocks the internet for test-ad.sh
 scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-renewal.sh, renew-cert.sh, test-ad.sh,
-             proxmox.env.example, acme.env.example
+             proxmox.env.example
 ```
 
 ## Troubleshooting
@@ -205,7 +225,9 @@ scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-
 
 ## Certificate renewal
 
-`k8s-cert-renew.timer` runs `scripts/renew-cert.sh` every day. It renews when about a third of the lifetime is left, copies the certificate to the masters and checks that each API server presents it.
+Replace the two files in `~/k8s-api-tls/` before the certificate expires, then run `bash scripts/deploy.sh cert`. It checks the certificate, copies it to the masters, the domain controller and Keycloak, and restarts Samba and Keycloak if it changed. An expired certificate stops Keycloak sign-in and the kubeconfig download; `admin.conf` keeps working.
+
+Optional: `bash scripts/setup-cert-renewal.sh` installs `k8s-cert-renew.timer`, which does the copying every day. It doesn't issue certificates.
 
 ```bash
 systemctl list-timers k8s-cert-renew.timer      # next run
@@ -216,5 +238,5 @@ sudo systemctl start k8s-cert-renew.service     # run now
 ## Roadmap
 
 - [x] Step 1: HA cluster on Proxmox
-- [ ] Step 2: Entra ID OIDC sign-in (`k8s.zoroto.net`). `SG-K8S-PROJECT-A-RO` gets read-only and `SG-K8S-PROJECT-A-RW` gets edit access to the `project-a` namespace.
+- [ ] Step 2: Entra ID OIDC sign-in (`k8s.zone21.zoroto.net`). `SG-K8S-PROJECT-A-RO` gets read-only and `SG-K8S-PROJECT-A-RW` gets edit access to the `project-a` namespace.
 - [ ] Step 3: on-prem sign-in with Active Directory (Samba) and Keycloak, tested with the internet blocked.

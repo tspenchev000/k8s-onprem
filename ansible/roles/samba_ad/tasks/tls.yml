@@ -1,0 +1,11 @@
+---
+- name: LDAPS certificate of {{ ad_dc_host }}
+  ansible.builtin.copy:
+    src: "{{ item.src | expanduser }}"
+    dest: "/etc/samba/tls/{{ item.dest }}"
+    mode: "0600"
+  diff: false
+  loop:
+    - { src: "{{ public_tls_cert }}", dest: tls.crt }
+    - { src: "{{ public_tls_key }}", dest: tls.key }
+  notify: Restart Samba
