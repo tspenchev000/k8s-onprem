@@ -75,7 +75,7 @@ Before `deploy.sh entra` or `deploy.sh ad`, put these files on the Ubuntu host:
 
 ```
 ~/k8s-api-tls/star.zone21.zoroto.net.fullchain.pem    # server certificate first, then the intermediates
-~/k8s-api-tls/star.zone21.zoroto.net.key.pem          # without a passphrase; chmod 600
+~/k8s-api-tls/star.zone21.zoroto.net.privkey.pem      # without a passphrase; chmod 600
 ```
 
 | Name | Points to | Used for |

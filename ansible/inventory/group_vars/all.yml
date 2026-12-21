@@ -20,7 +20,7 @@ base_domain: zone21.zoroto.net
 # Publicly trusted certificate for *.base_domain on the automation host: server certificate first, then
 # the intermediates. Used by the API servers, Keycloak and the DC. After replacing it: deploy.sh cert
 public_tls_cert: "~/k8s-api-tls/star.{{ base_domain }}.fullchain.pem"
-public_tls_key: "~/k8s-api-tls/star.{{ base_domain }}.key.pem"
+public_tls_key: "~/k8s-api-tls/star.{{ base_domain }}.privkey.pem"
 # Name users connect to.
 api_public_host: "k8s.{{ base_domain }}"
 
