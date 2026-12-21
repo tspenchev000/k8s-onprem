@@ -276,6 +276,10 @@ sudo systemctl start k8s-cert-renew.service     # run now
 - [ ] Step 2: Entra ID OIDC sign-in (`k8s.zone21.zoroto.net`). `SG-K8S-PROJECT-A-RO` gets read-only and `SG-K8S-PROJECT-A-RW` gets edit access to the `project-a` namespace.
 - [ ] Step 3: on-prem sign-in with Active Directory (Samba) and Keycloak, tested with the internet blocked.
 
+## Authors
+
+This project is a joint effort of Tsvetomir Penchev and Claude, Anthropic's AI model, working together in Claude Code.
+
 ## License
 
 [MIT](LICENSE)
