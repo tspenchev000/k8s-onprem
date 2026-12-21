@@ -275,3 +275,7 @@ sudo systemctl start k8s-cert-renew.service     # run now
 - [x] Step 1: HA cluster on Proxmox
 - [ ] Step 2: Entra ID OIDC sign-in (`k8s.zone21.zoroto.net`). `SG-K8S-PROJECT-A-RO` gets read-only and `SG-K8S-PROJECT-A-RW` gets edit access to the `project-a` namespace.
 - [ ] Step 3: on-prem sign-in with Active Directory (Samba) and Keycloak, tested with the internet blocked.
+
+## License
+
+[MIT](LICENSE)
