@@ -312,8 +312,10 @@ Argo CD deploys the app from this repo, branch `main`, and keeps the cluster equ
 The image is `zorotonet/goargo` on Docker Hub. The source is `goapp/` in [aks-azure-csi-lab](https://github.com/tspenchev000/aks-azure-csi-lab), where GitHub Actions builds and pushes it for every tag `goargo-v<version>`:
 
 ```bash
-git tag goargo-v0.1.1 && git push origin goargo-v0.1.1    # in aks-azure-csi-lab
+git tag goargo-v0.1.2 && git push origin goargo-v0.1.2    # in aks-azure-csi-lab, with the next free version
 ```
+
+The tag only publishes the image. An environment gets it when its `newTag` is changed here. To see what each one runs: `grep newTag argocdk8s/*/kustomization.yaml`.
 
 `/secrets` shows the values from Vault to everyone who can open the page. It is a demonstration: don't use real passwords.
 
@@ -361,6 +363,8 @@ sudo systemctl start k8s-cert-renew.service     # run now
 ```
 
 ## Roadmap
+
+Steps 2 to 5 are built. They are ticked once they have run on Proxmox with the current domain; until then, 3 to 5 are tested in local containers.
 
 - [x] Step 1: HA cluster on Proxmox
 - [ ] Step 2: Entra ID OIDC sign-in (`k8s.zone21.zoroto.net`). `SG-K8S-PROJECT-A-RO` gets read-only and `SG-K8S-PROJECT-A-RW` gets edit access to the `project-a` namespace.

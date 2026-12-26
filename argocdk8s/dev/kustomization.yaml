@@ -5,7 +5,7 @@ namespace: go-dev
 resources: [../base]
 images:
   - name: zorotonet/goargo
-    newTag: "0.1.0"
+    newTag: "0.1.1"
 patches:
   - target: { kind: Deployment, name: goargo }
     patch: |

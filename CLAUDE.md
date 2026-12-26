@@ -11,12 +11,13 @@ HA Kubernetes on Proxmox (Terraform + Ansible), with sign-in through Entra ID or
 |---|---|
 | 1. Cluster: 3 masters, 3 workers, kube-vip, Calico | Worked on Proxmox (2026-12-19) |
 | 2. Entra ID sign-in, `project-a` RBAC | Worked on Proxmox with the old domain. The read-write group was never confirmed. |
-| 3. Samba AD + Keycloak on two nodes (`deploy.sh ad`) | Tested in local containers only |
+| 3. Samba AD + Keycloak on two nodes (`deploy.sh ad`) | Tested in local containers only: `test-ad.sh`, and loss of the database primary (sign-in back in about 30 s). `test-ad.sh --offline` passed only with the earlier single Keycloak. |
 | Move to `zone21.zoroto.net` with one wildcard certificate | AD tested in containers with a fake CA. Entra: settings and syntax checked only |
-| 4. Vault on the same three VMs (`deploy.sh vault`) | Tested in local containers only |
-| 5. Envoy Gateway, Argo CD, Go app in dev, uat, prod (`deploy.sh argocd`) | Tested in local containers only |
+| 4. Vault on the same three VMs (`deploy.sh vault`) | Tested in local containers only: loss of the active node, `unseal`, `cert`, access per environment |
+| 5. Envoy Gateway, Argo CD, Go app in dev, uat, prod (`deploy.sh argocd`) | Tested in local containers only, with a local Git server instead of GitHub |
+| Image `zorotonet/goargo` from GitHub Actions | Works: `goargo-v0.1.1` published (2026-12-26). `dev` is set to 0.1.1, `uat` and `prod` to 0.1.0 |
 
-Next: the owner destroys everything and rebuilds from scratch with the new domain. Ask how that went, then update this table and the README roadmap.
+Next: the owner creates the DNS records, builds the cluster with the new domain, then runs `deploy.sh ad`, `vault` and `argocd`. Ask how that went, then update this table and the README roadmap.
 
 ## Layout and flow
 
@@ -40,6 +41,7 @@ Next: the owner destroys everything and rebuilds from scratch with the new domai
 * Addresses: .150 Vault VIP, .151 to .153 the VMs, .154 Keycloak VIP, .155 gateway VIP.
 * goapp signs in to Vault with its projected service account token (JWT auth, checked with `sa.pub`). Vault has no credential for the cluster, and the app has none for Vault. Vault role, namespace and secret all come from the environment name.
 * The Vault root token is revoked after the first run. Later runs sign in as `admin`, with `~/.k8s-vault/admin.password`.
+* The Go app runs with one replica, and with three in `prod`. A new image goes to `dev` first, then `uat` and `prod`, each with its own commit.
 * RBAC uses groups: `SG-K8S-PROJECT-A-RO`, `SG-K8S-PROJECT-A-RW`, and `SG-K8S-ADMINS` (AD only, cluster-admin, created empty).
 
 ## Pitfalls
@@ -55,5 +57,8 @@ Next: the owner destroys everything and rebuilds from scratch with the new domai
 
 * LF line endings. Simple English in comments and docs; comments explain why.
 * Before committing: `bash -n scripts/*.sh`, and `ansible-playbook --syntax-check` for changed playbooks.
-* AD changes can be tested without Proxmox: systemd containers for the DC and Keycloak, a `kindest/node` container as a master, Ansible's docker connection, and a fake CA in every trust store.
+* AD changes can be tested without Proxmox: systemd containers for the DC and Keycloak, a `kindest/node` container as a master, Ansible's docker connection, and a fake CA in every trust store. Vault and Argo CD can be tested the same way. What to watch for:
+  * Pass the virtual IPs of the test network with `-e` (`group_vars` wins over the inventory), and `-e auth_provider=ad` as `deploy.sh ad` does.
+  * The fake CA needs the key usage extension, and its certificates an authority key identifier.
+  * Pods must resolve `vault.zone21.zoroto.net`: add it to CoreDNS.
 * Work goes directly to `main`. Commit and push only when asked.
