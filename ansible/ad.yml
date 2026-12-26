@@ -48,11 +48,47 @@
   roles:
     - samba_ad
 
-- name: Keycloak
+# Keycloak's database runs on both Keycloak nodes. etcd decides which copy is the primary; it needs
+# three members, so the DC has one too.
+- name: Certificates for etcd and PostgreSQL
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Internal CA and one certificate per node
+      ansible.builtin.script:
+        cmd: roles/postgres_ha/files/pki.sh {{ (ad_secrets_dir ~ '/pki') | expanduser }} {{ groups['identity'] | map('extract', hostvars, 'ansible_host') | join(' ') }}
+      register: pki
+      changed_when: "'created' in pki.stdout"
+
+- name: etcd
+  hosts: identity
+  become: true
+  any_errors_fatal: true
+  roles:
+    - etcd
+
+- name: Database and Keycloak
   hosts: keycloak
   become: true
+  any_errors_fatal: true
   roles:
+    - postgres_ha
     - keycloak
+
+- name: Virtual IP
+  hosts: identity
+  become: true
+  roles:
+    - vip
+  tasks:
+    - name: Keycloak answers on {{ keycloak_vip }} with the right issuer
+      ansible.builtin.uri:
+        url: "{{ keycloak_issuer }}/.well-known/openid-configuration"
+      register: discovery
+      until: discovery.status == 200 and discovery.json.issuer == keycloak_issuer
+      retries: 30
+      delay: 3
 
 - name: Switch the API servers to Keycloak
   hosts: masters

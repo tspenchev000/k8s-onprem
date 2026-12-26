@@ -1,0 +1,38 @@
+# Managed by Ansible (k8s-onprem).
+global_defs {
+  router_id {{ inventory_hostname }}
+  enable_script_security
+  script_user nobody
+}
+{% for vip in service_vips if inventory_hostname in groups[vip.group] %}
+
+# Vault: succeeds only on the active, unsealed node. Keycloak: on every node that works.
+vrrp_script {{ vip.name }}_ok {
+  script "/usr/bin/curl -fsk -o /dev/null --max-time 2 {{ vip.check }}"
+  interval 2
+  timeout 3
+  fall 2
+  rise 1
+  weight 50
+}
+
+vrrp_instance {{ vip.name }} {
+  state BACKUP
+  interface {{ ansible_default_ipv4.interface }}
+  virtual_router_id {{ vip.id }}
+  priority {{ 100 + groups[vip.group].index(inventory_hostname) }}
+  advert_int 1
+  unicast_src_ip {{ ansible_host }}
+  unicast_peer {
+{% for h in groups[vip.group] if h != inventory_hostname %}
+    {{ hostvars[h].ansible_host }}
+{% endfor %}
+  }
+  virtual_ipaddress {
+    {{ vip.ip }}/32
+  }
+  track_script {
+    {{ vip.name }}_ok
+  }
+}
+{% endfor %}

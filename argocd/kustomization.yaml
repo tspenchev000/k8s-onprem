@@ -1,0 +1,24 @@
+# Installs Argo CD. deploy.sh argocd applies this folder, then apps.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - namespace.yaml
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml
+  - httproute.yaml
+patches:
+  # The gateway ends TLS and talks plain HTTP to Argo CD inside the cluster.
+  - patch: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: argocd-cmd-params-cm
+      data:
+        server.insecure: "true"
+  - patch: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: argocd-cm
+      data:
+        url: https://argocd.zone21.zoroto.net

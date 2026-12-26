@@ -5,39 +5,50 @@ HA Kubernetes on Proxmox (Terraform + Ansible), with sign-in through Entra ID or
 
 **This repo is public.** Never commit passwords, private keys, certificates, `*.env`, `terraform.tfvars`, Terraform state or kubeconfigs.
 
-## Status (2026-12-21)
+## Status (2026-12-26)
 
 | Step | State |
 |---|---|
 | 1. Cluster: 3 masters, 3 workers, kube-vip, Calico | Worked on Proxmox (2026-12-19) |
 | 2. Entra ID sign-in, `project-a` RBAC | Worked on Proxmox with the old domain. The read-write group was never confirmed. |
-| 3. Samba AD + Keycloak (`deploy.sh ad`) | Tested in local containers only, including `test-ad.sh --offline` |
+| 3. Samba AD + Keycloak on two nodes (`deploy.sh ad`) | Tested in local containers only |
 | Move to `zone21.zoroto.net` with one wildcard certificate | AD tested in containers with a fake CA. Entra: settings and syntax checked only |
+| 4. Vault on the same three VMs (`deploy.sh vault`) | Tested in local containers only |
+| 5. Envoy Gateway, Argo CD, Go app in dev, uat, prod (`deploy.sh argocd`) | Tested in local containers only |
 
 Next: the owner destroys everything and rebuilds from scratch with the new domain. Ask how that went, then update this table and the README roadmap.
 
 ## Layout and flow
 
-* Everything runs from an Ubuntu host through `scripts/deploy.sh [all|infra|k8s|entra|ad|cert]`. It isn't run from the PC where the code is edited, so changes must be pushed and pulled there.
+* Everything runs from an Ubuntu host through `scripts/deploy.sh [all|infra|k8s|entra|ad|vault|unseal|argocd|cert]`. It isn't run from the PC where the code is edited, so changes must be pushed and pulled there.
 * All settings are in `ansible/inventory/group_vars/all.yml`. VM sizes and addresses are in `terraform/variables.tf` and `terraform/ad/variables.tf`.
-* `terraform/ad` has its own state, so the AD VMs never affect the cluster.
+* `terraform/ad` has its own state, so those VMs (`dc-01`, `keycloak-01`, `keycloak-02`) never affect the cluster.
+* The Go app (image `zorotonet/goargo`) has its source in another repo: `aks-azure-csi-lab`, folder `goapp/`. GitHub Actions there publishes it for tags `goargo-v<version>`. Argo CD deploys it from `argocdk8s/` here, from `main` on GitHub: nothing changes in the cluster before a push. `argocd/` installs Argo CD.
 * One sign-in method is active at a time. `deploy.sh` remembers it in `ansible/inventory/auth_provider` (not in git).
 
 ## Decisions
 
-* `base_domain` is `zone21.zoroto.net`. The wildcard certificate covers one level, so names must be directly under it: `k8s`, `key-ad`, `dc-01`.
+* `base_domain` is `zone21.zoroto.net`. The wildcard certificate covers one level, so names must be directly under it: `k8s`, `key-ad`, `dc-01`, `vault`, `argocd`, `go-dev`, `go-uat`, `go-prod`.
 * The owner issues the certificate by hand and keeps it in `~/k8s-api-tls/` on the Ubuntu host as `star.<domain>.fullchain.pem` and `star.<domain>.privkey.pem`. The repo doesn't issue certificates; `deploy.sh cert` only distributes them.
-* The same certificate serves the API (by SNI), Keycloak and LDAPS. There is no private CA. Connections to the API by IP keep the kubeadm certificate.
+* The same certificate serves the API (by SNI), Keycloak, LDAPS, Vault and the gateway. Users never meet a private CA. Connections to the API by IP keep the kubeadm certificate.
 * The AD domain is `zone21.zoroto.net` itself. It can't be renamed: `deploy.sh ad` stops if the DC holds another domain.
 * The Entra issuer is always `login.microsoftonline.com`; the custom domain is only for usernames.
 * Users fetch their kubeconfig from the API server (ConfigMap in `kube-public`), not from a web page.
-* kube-vip was chosen over keepalived.
+* kube-vip was chosen over keepalived for the cluster. It also announces LoadBalancer addresses, so there is no MetalLB. keepalived is used only on the three VMs outside the cluster.
+* AD, Keycloak and Vault share three VMs, as the owner decided (2026-12-26), and use different ports, without a reverse proxy: Vault 443, Keycloak 8443. Vault runs on all three, Keycloak on two, AD on one.
+* Keycloak's PostgreSQL is run by Patroni on both Keycloak nodes, with etcd on all three VMs. These use an internal CA in `~/.k8s-ad/pki`, because the public certificate isn't valid for clients and IP addresses.
+* Addresses: .150 Vault VIP, .151 to .153 the VMs, .154 Keycloak VIP, .155 gateway VIP.
+* goapp signs in to Vault with its projected service account token (JWT auth, checked with `sa.pub`). Vault has no credential for the cluster, and the app has none for Vault. Vault role, namespace and secret all come from the environment name.
+* The Vault root token is revoked after the first run. Later runs sign in as `admin`, with `~/.k8s-vault/admin.password`.
 * RBAC uses groups: `SG-K8S-PROJECT-A-RO`, `SG-K8S-PROJECT-A-RW`, and `SG-K8S-ADMINS` (AD only, cluster-admin, created empty).
 
 ## Pitfalls
 
 * Changing cloud-init values such as `dns_domain` makes `deploy.sh infra` change all running VMs, possibly rebooting them together.
-* The realm is imported from `realm.json.j2` and replaced on every change. Edits in the Keycloak console are lost.
+* The realm is imported from `realm.json.j2` and replaced on every change. Edits in the Keycloak console are lost. Which version was imported is stored as a comment on the database.
+* Restarting Vault seals the node. Certificates are therefore reloaded, and `vault.yml` runs with `serial: 1` and unseals each node before the next.
+* `~/.k8s-vault/init.json` holds the only unseal keys. `vault.yml` stops if the file and the running cluster don't belong together.
+* etcd on the three VMs is created with `initial-cluster-state: new`. A VM that was rebuilt empty can't join again by itself: remove and add its member with `etcdctl` first.
 * `kubeadm init phase control-plane apiserver` restarts the API server, so playbooks that use it run with `serial: 1`.
 
 ## Conventions

@@ -1,0 +1,29 @@
+---
+- name: Read the keys file
+  ansible.builtin.set_fact:
+    vault_init_data: "{{ lookup('ansible.builtin.file', vault_init_file | expanduser) | from_json }}"
+  no_log: true
+
+# Secrets go in through stdin. The root token is there only in the first run.
+- name: Policies, sign-in and secrets
+  ansible.builtin.shell:
+    cmd: "{{ lookup('ansible.builtin.file', 'configure.sh') }}"
+    executable: /bin/bash
+    stdin: |
+      {{ vault_admin_password }}
+      {{ vault_init_data.root_token | default('') }}
+      {{ hostvars[groups['masters'][0]].sa_public_key.content | b64decode }}
+  # This node passes the requests on to the active one.
+  environment: "{{ vault_local_env | combine({'ENVS': vault_app_envs | join(' '), 'ISSUER': vault_k8s_issuer}) }}"
+  register: vault_configure
+  changed_when: "'changed' in vault_configure.stdout"
+
+- name: Forget the revoked root token
+  ansible.builtin.copy:
+    dest: "{{ vault_init_file | expanduser }}"
+    content: "{{ vault_init_data | dict2items | rejectattr('key', 'equalto', 'root_token') | items2dict | to_nice_json }}"
+    mode: "0600"
+  no_log: true
+  delegate_to: localhost
+  become: false
+  when: vault_init_data.root_token is defined

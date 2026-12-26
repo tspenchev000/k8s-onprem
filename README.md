@@ -3,6 +3,7 @@
 A highly available Kubernetes cluster on Proxmox: **3 control-plane and 3 worker nodes**. It's built from an Ubuntu automation host with Terraform and Ansible.
 Step 2 adds sign-in through Microsoft Entra ID (OIDC) and namespace RBAC.
 Step 3 is the fully on-prem alternative: sign-in through Active Directory and Keycloak, with no internet needed.
+Step 4 adds HashiCorp Vault, and step 5 Argo CD, which deploys a Go app to dev, uat and prod.
 
 ## Architecture
 
@@ -35,7 +36,7 @@ Step 3 is the fully on-prem alternative: sign-in through Active Directory and Ke
   * storage pools `disk-sdb`, `disk-sdc`, `disk-sdd` for VM disks (with *Disk image* content enabled)
   * SSH enabled for root. Terraform needs it to import the image as a VM disk.
 * An Ubuntu automation host (`ansible@192.168.88.x`) that can reach Proxmox and the VM subnet, and that has internet access.
-* 7 free IPs in the VM subnet: 6 for the nodes and 1 for the VIP.
+* 7 free IPs in the VM subnet: 6 for the nodes and 1 for the VIP. Steps 3 to 5 use 6 more: 192.168.9.150 to .155.
 
 ## Usage (on the Ubuntu host)
 
@@ -67,7 +68,7 @@ kubectl get pods -A
 Then turn on one sign-in method: [Entra ID](#entra-id-sign-in-step-2) or [AD and Keycloak](#on-prem-sign-in-with-ad-and-keycloak-step-3). Both need the [wildcard certificate](#domain-and-certificate). With the default settings, `deploy.sh` and `deploy.sh k8s` already need it too.
 
 `deploy.sh k8s` can be re-run safely: nodes that are already initialised or joined are skipped.
-To tear everything down, run `bash scripts/destroy.sh ad` (if you have the AD VMs), then `bash scripts/destroy.sh`.
+To tear everything down, run `bash scripts/destroy.sh ad` (if you have the AD, Keycloak and Vault VMs), then `bash scripts/destroy.sh`.
 
 ## Domain and certificate
 
@@ -83,10 +84,13 @@ Before `deploy.sh entra` or `deploy.sh ad`, put these files on the Ubuntu host:
 | Name | Points to | Used for |
 |---|---|---|
 | `k8s.zone21.zoroto.net` | 192.168.9.110 (API VIP) | Kubernetes API, kubeconfig download |
-| `key-ad.zone21.zoroto.net` | 192.168.9.152 | Keycloak (step 3) |
+| `key-ad.zone21.zoroto.net` | 192.168.9.154 (Keycloak VIP) | Keycloak, port 8443 (step 3) |
+| `vault.zone21.zoroto.net` | 192.168.9.150 (Vault VIP) | Vault, port 443 (step 4) |
+| `argocd.zone21.zoroto.net` | 192.168.9.155 (gateway VIP) | Argo CD (step 5) |
+| `go-dev`, `go-uat`, `go-prod` `.zone21.zoroto.net` | 192.168.9.155 (gateway VIP) | the Go app (step 5) |
 | `dc-01.zone21.zoroto.net` | 192.168.9.151 | AD domain controller (step 3). Users don't need it. |
 
-Create the first two records on your DNS server. A wildcard covers one level only, so a new name must be directly under `zone21.zoroto.net`.
+Create all of them except `dc-01` on your DNS server. A wildcard covers one level only, so a new name must be directly under `zone21.zoroto.net`.
 
 ## Entra ID sign-in (step 2)
 
@@ -132,19 +136,24 @@ kubectl + oidc-login ──sign-in──> Keycloak ──LDAPS──> Active Dir
 
 | VM ID | Name | IP | Role | vCPU | RAM | Disk | Storage |
 |---|---|---|---|---|---|---|---|
-| 10151 | dc-01 | 192.168.9.151 | Samba AD DC for `zone21.zoroto.net`: LDAPS, Kerberos, DNS | 2 | 2 GB | 20 GB | disk-sdb |
-| 10152 | keycloak-01 | 192.168.9.152 | Keycloak 26 on `:8443`, PostgreSQL | 2 | 3 GB | 20 GB | disk-sdc |
+| 10151 | dc-01 | 192.168.9.151 | Samba AD DC for `zone21.zoroto.net`: LDAPS, Kerberos, DNS | 2 | 3 GB | 20 GB | disk-sdb |
+| 10152 | keycloak-01 | 192.168.9.152 | Keycloak 26 on `:8443`, PostgreSQL | 2 | 4 GB | 20 GB | disk-sdc |
+| 10153 | keycloak-02 | 192.168.9.153 | Keycloak 26 on `:8443`, PostgreSQL | 2 | 4 GB | 20 GB | disk-sdd |
+
+Vault (step 4) runs on the same three VMs.
+
+Keycloak survives the loss of one node: users connect to a virtual IP (192.168.9.154, keepalived) that moves to the other node, both nodes share the sessions, and Patroni makes the second PostgreSQL the primary. Patroni needs a majority of three, so a small etcd runs on all three VMs. AD is a single server: while `dc-01` is down, nobody can sign in anew.
 
 Samba stands in for Windows AD. It uses the same protocols, so Keycloak is configured as it would be for a real domain.
 
 ```bash
 source ~/.proxmox.env
-bash scripts/deploy.sh ad               # creates both VMs, switches the API servers one at a time
+bash scripts/deploy.sh ad               # creates the three VMs, switches the API servers one at a time
 bash scripts/test-ad.sh                 # signs in as each test user and checks their access
 bash scripts/test-ad.sh --offline       # the same with the internet blocked and all services restarted
 ```
 
-`deploy.sh ad` uses an existing cluster and **replaces** Entra sign-in. `deploy.sh entra` switches back. `admin.conf` works in both cases. `destroy.sh ad` deletes only these two VMs.
+`deploy.sh ad` uses an existing cluster and **replaces** Entra sign-in. `deploy.sh entra` switches back. `admin.conf` works in both cases. `destroy.sh ad` deletes only these three VMs, including Vault.
 
 On a new cluster that never uses Entra, run `deploy.sh infra`, then `AUTH_PROVIDER=none bash scripts/deploy.sh k8s`, then `deploy.sh ad`. The wildcard certificate is needed only for the last step.
 
@@ -222,7 +231,7 @@ Keep `admin.conf` for emergencies, such as Keycloak being down.
    $env:KUBECONFIG = "$HOME\.kube\ad.conf"
    ```
 
-2. Make sure the PC resolves `key-ad.zone21.zoroto.net` to 192.168.9.152 and can reach 192.168.9.152:8443 and 192.168.9.110:6443. Don't forward all of `zone21.zoroto.net` to the domain controller: it knows only its own records, so other names in the zone would stop resolving.
+2. Make sure the PC resolves `key-ad.zone21.zoroto.net` to 192.168.9.154 and can reach 192.168.9.154:8443 and 192.168.9.110:6443. Don't forward all of `zone21.zoroto.net` to the domain controller: it knows only its own records, so other names in the zone would stop resolving.
 3. Run `kubectl get pods`. On a machine without a browser, add `--grant-type=device-code` to the `args` in the kubeconfig.
 
 Group changes in AD reach new sign-ins in about a minute. A token that was already issued stays valid for up to 5 minutes.
@@ -235,14 +244,91 @@ In `ansible/inventory/group_vars/all.yml`, change the `ad_ldap_url`, `ad_users_d
 
 Signing in and using the cluster needs no internet. **Building** it still does: apt packages, container images, Keycloak and Terraform providers are downloaded. A fully air-gapped build would also need a local apt mirror and image registry. The nodes also need an internal NTP server there, because tokens are rejected when clocks drift apart.
 
+## Vault (step 4)
+
+```bash
+source ~/.proxmox.env
+bash scripts/deploy.sh vault      # creates the three VMs if needed, installs and configures Vault
+```
+
+Vault runs on `dc-01`, `keycloak-01` and `keycloak-02`. The nodes replicate the data themselves (Raft), and Vault survives the loss of any one. `https://vault.zone21.zoroto.net` is a virtual IP (192.168.9.150) that follows the active node. There is no reverse proxy: Vault answers on port 443 and Keycloak on 8443.
+
+Then copy `~/.k8s-vault/` to a safe place, best a password manager:
+
+* `init.json` has five unseal keys; any three of them unseal Vault. **If it is lost, the secrets are lost too** as soon as the nodes restart. For real use, give the keys to different people.
+* `admin.password` is for the user `admin`. Sign in to the web console with the method *Username*. The root token is revoked at the end of the installation.
+
+**After a restart of one of the VMs, Vault on it is sealed.** Run `bash scripts/deploy.sh unseal`. As long as two nodes are unsealed, Vault keeps working.
+
+### Secrets
+
+| Secret | Keys | Who can read it |
+|---|---|---|
+| `secret/dev` | `db_user`, `db_pass` | service account `goargo` in the namespace `go-dev` |
+| `secret/uat` | `db_user`, `db_pass` | service account `goargo` in the namespace `go-uat` |
+| `secret/prod` | `db_user`, `db_pass` | service account `goargo` in the namespace `go-prod` |
+
+The first values are examples such as `dev_user` and `dev-<random>`. Change them in the web console; `deploy.sh vault` never overwrites them.
+
+### How the app signs in
+
+No password or Vault token is given to the app:
+
+1. Kubernetes puts a token in the pod that is valid for 10 minutes and only for Vault (audience `vault`).
+2. The app sends it to Vault. Vault checks the signature with the cluster's public key, and that the namespace and service account match the role.
+3. Vault returns a token that lives for one minute and can only read the secret of that environment.
+
+Anyone who can create pods in `go-prod` can read `secret/prod`, so limit who gets access to that namespace.
+Vault keeps a copy of the cluster's public key: after rebuilding the cluster, run `deploy.sh vault` again.
+
+### Backup
+
+```bash
+ssh -t ansible@192.168.9.152
+export VAULT_ADDR=https://vault.zone21.zoroto.net
+vault login -method=userpass username=admin
+vault operator raft snapshot save vault.snap    # encrypted: restoring it needs the unseal keys
+rm ~/.vault-token
+```
+
+## Argo CD and the Go app (step 5)
+
+```bash
+bash scripts/deploy.sh argocd     # needs the cluster and the wildcard certificate
+```
+
+This installs Envoy Gateway, which serves the web names on 192.168.9.155 with the wildcard certificate, and Argo CD. Sign in at `https://argocd.zone21.zoroto.net` as `admin` with the password from the command that `deploy.sh` prints. Change it, then delete the Secret `argocd-initial-admin-secret`.
+
+Argo CD deploys the app from this repo, branch `main`, and keeps the cluster equal to it. Changes made with `kubectl` are undone.
+
+| Folder | Namespace | URL |
+|---|---|---|
+| `argocdk8s/dev` | `go-dev` | https://go-dev.zone21.zoroto.net |
+| `argocdk8s/uat` | `go-uat` | https://go-uat.zone21.zoroto.net |
+| `argocdk8s/prod` | `go-prod` | https://go-prod.zone21.zoroto.net |
+
+`argocdk8s/base` has what all three share. Each environment has its own image tag (`newTag` in `kustomization.yaml`). To release a version, change the tag in `dev`, commit and push, and then do the same in `uat` and `prod`. Argo CD looks for changes every few minutes.
+
+The image is `zorotonet/goargo` on Docker Hub. The source is `goapp/` in [aks-azure-csi-lab](https://github.com/tspenchev000/aks-azure-csi-lab), where GitHub Actions builds and pushes it for every tag `goargo-v<version>`:
+
+```bash
+git tag goargo-v0.1.1 && git push origin goargo-v0.1.1    # in aks-azure-csi-lab
+```
+
+`/secrets` shows the values from Vault to everyone who can open the page. It is a demonstration: don't use real passwords.
+
 ## Repository layout
 
 ```
 terraform/   Proxmox VMs (cloud image download, 6 VMs, cloud-init) and generation of the Ansible inventory
-             ad/: the AD and Keycloak VMs, with their own state
+             ad/: the AD, Keycloak and Vault VMs, with their own state
 ansible/     site.yml: node prep (common), kubeadm init/join + kube-vip + Calico (control_plane), workers
              entra.yml: Entra ID sign-in and project-a RBAC
              ad.yml: Samba AD, Keycloak and the same RBAC; offline.yml: blocks the internet for test-ad.sh
+             vault.yml: Vault, its policies and first secrets; unseal.yml: after a restart
+             argocd.yml: Envoy Gateway and Argo CD
+argocd/      installation of Argo CD, and which apps it deploys (apps.yaml)
+argocdk8s/   the Go app: base, dev, uat, prod
 CLAUDE.md    project status and conventions for Claude Code
 scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-renewal.sh, renew-cert.sh, test-ad.sh,
              proxmox.env.example
@@ -250,17 +336,21 @@ scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-
 
 ## Troubleshooting
 
+* **Vault doesn't answer or says it's sealed.** Run `bash scripts/deploy.sh unseal`. Logs: `sudo journalctl -u vault -u keepalived` on the three VMs.
+* **`/secrets` of the app shows an error.** The reason is in `kubectl -n go-dev logs deploy/goargo`. After a cluster rebuild, run `deploy.sh vault` again.
+* **State of Keycloak's database.** On 192.168.9.152 or .153: `sudo patronictl -c /etc/patroni/config.yml list`.
+* **An app name doesn't open.** `kubectl -n argocd get applications` shows whether Argo CD could deploy it, and `kubectl get gateway,httproute -A` whether the gateway has an address.
 * **Terraform fails with an SSH error on the disk import.** Check that `PROXMOX_VE_SSH_USERNAME`/`PROXMOX_VE_SSH_PASSWORD` are set, and that `ssh root@192.168.1.250` works from the Ubuntu host.
 * **Ansible can't reach the VMs.** The Ubuntu host (192.168.88.x) needs a route to the VM subnet. Run `ssh ansible@192.168.9.111` to test.
 * **The VIP doesn't answer.** Run `kubectl -n kube-system logs kube-vip-k8s-master-01`. The VIP must be in the same L2 segment as the masters.
-* **AD sign-in fails.** Run `bash scripts/test-ad.sh` on the Ubuntu host: it shows which user and which check fails. Logs: `sudo journalctl -u keycloak` on 192.168.9.152 and `sudo journalctl -u samba-ad-dc` on 192.168.9.151.
+* **AD sign-in fails.** Run `bash scripts/test-ad.sh` on the Ubuntu host: it shows which user and which check fails. Logs: `sudo journalctl -u keycloak -u patroni -u keepalived` on 192.168.9.152 and .153, and `sudo journalctl -u samba-ad-dc` on 192.168.9.151.
 * **AD sign-in works, but `kubectl` says `Forbidden`.** The user is in no `SG-K8S-*` group, or the group changed after the token was issued. `kubectl auth whoami` shows the groups that Kubernetes sees.
 * **`kubectl` says `Unauthorized`.** Compare the clocks (`timedatectl`) on the masters and Keycloak, and check that the masters reach `https://key-ad.zone21.zoroto.net:8443`.
 * Console login: every VM has a serial console. On Proxmox, run `qm terminal 10111`.
 
 ## Certificate renewal
 
-Replace the two files in `~/k8s-api-tls/` before the certificate expires, then run `bash scripts/deploy.sh cert`. It checks the certificate, copies it to the masters, the domain controller and Keycloak, and restarts Samba and Keycloak if it changed. An expired certificate stops Keycloak sign-in and the kubeconfig download; `admin.conf` keeps working.
+Replace the two files in `~/k8s-api-tls/` before the certificate expires, then run `bash scripts/deploy.sh cert`. It checks the certificate, copies it to the masters, the domain controller, Keycloak, Vault and the gateway, and restarts Samba and Keycloak if it changed. An expired certificate stops Keycloak sign-in, Vault, the web names and the kubeconfig download; `admin.conf` keeps working.
 
 Optional: `bash scripts/setup-cert-renewal.sh` installs `k8s-cert-renew.timer`, which does the copying every day. It doesn't issue certificates.
 
@@ -275,6 +365,8 @@ sudo systemctl start k8s-cert-renew.service     # run now
 - [x] Step 1: HA cluster on Proxmox
 - [ ] Step 2: Entra ID OIDC sign-in (`k8s.zone21.zoroto.net`). `SG-K8S-PROJECT-A-RO` gets read-only and `SG-K8S-PROJECT-A-RW` gets edit access to the `project-a` namespace.
 - [ ] Step 3: on-prem sign-in with Active Directory (Samba) and Keycloak, tested with the internet blocked.
+- [ ] Step 4: Vault on the three AD and Keycloak VMs, with secrets for dev, uat and prod.
+- [ ] Step 5: Argo CD deploys the Go app to `go-dev`, `go-uat` and `go-prod`.
 
 ## Authors
 

@@ -1,0 +1,7 @@
+---
+# One at a time, so the majority stays up. systemd waits until the member is back.
+- name: Restart etcd
+  ansible.builtin.systemd:
+    name: etcd
+    state: restarted
+  throttle: 1

@@ -1,0 +1,76 @@
+---
+# One member of the Vault cluster. Its data is replicated by Vault itself (Raft).
+- name: Current version link
+  ansible.builtin.file:
+    src: "/opt/vault-{{ vault_version }}/vault"
+    dest: /usr/local/bin/vault
+    state: link
+  notify: Restart Vault
+
+- name: Config, data and audit log dirs
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: vault
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/vault, owner: root, mode: "0750" }
+    - { path: /var/lib/vault, owner: vault, mode: "0700" }
+    - { path: /var/log/vault, owner: vault, mode: "0750" }
+
+- name: Certificate
+  ansible.builtin.import_tasks: tls.yml
+
+- name: Vault config
+  ansible.builtin.template:
+    src: vault.hcl.j2
+    dest: /etc/vault/vault.hcl
+    owner: root
+    group: vault
+    mode: "0640"
+  notify: Restart Vault
+
+- name: systemd unit
+  ansible.builtin.template:
+    src: vault.service.j2
+    dest: /etc/systemd/system/vault.service
+    mode: "0644"
+  notify: Restart Vault
+
+# Vault stops answering when it can't write the audit log, so the log must not fill the disk.
+- name: Audit log rotation
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/vault
+    content: |
+      /var/log/vault/audit.log {
+        su vault vault
+        daily
+        maxsize 100M
+        rotate 14
+        compress
+        delaycompress
+        missingok
+        notifempty
+        postrotate
+          systemctl kill -s HUP vault.service
+        endscript
+      }
+    mode: "0644"
+
+- name: Start Vault
+  ansible.builtin.systemd:
+    name: vault
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Apply certificate and config changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Create the Vault cluster
+  ansible.builtin.include_tasks: init.yml
+  when: inventory_hostname == groups['vault'][0]
+
+- name: Unseal
+  ansible.builtin.include_tasks: unseal.yml

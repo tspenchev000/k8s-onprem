@@ -1,8 +1,8 @@
 ---
-# Keycloak on PostgreSQL: signs users in against AD and issues OIDC tokens for Kubernetes.
+# A Keycloak node: signs users in against AD and issues OIDC tokens for Kubernetes.
 - name: Packages
   ansible.builtin.apt:
-    name: [openjdk-21-jre-headless, postgresql, curl, ca-certificates]
+    name: [openjdk-21-jre-headless, curl, ca-certificates]
     update_cache: true
     lock_timeout: 600
 
@@ -48,23 +48,12 @@
 - name: Certificate
   ansible.builtin.import_tasks: tls.yml
 
-- name: Start PostgreSQL
-  ansible.builtin.systemd:
-    name: postgresql
-    state: started
-    enabled: true
-
-# psql reads the statements from stdin, so the password isn't in the process list.
-- name: Database and database user
-  ansible.builtin.command:
-    cmd: runuser -u postgres -- psql -qtA -v ON_ERROR_STOP=1
-    stdin: |
-      SELECT 'CREATE ROLE keycloak LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'keycloak') \gexec
-      ALTER ROLE keycloak PASSWORD '{{ keycloak_db_password }}';
-      SELECT 'CREATE DATABASE keycloak OWNER keycloak' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'keycloak') \gexec
-    chdir: /
-  no_log: true
-  changed_when: false
+- name: CA of the database certificate
+  ansible.builtin.copy:
+    src: "{{ ad_secrets_dir | expanduser }}/pki/ca.crt"
+    dest: /etc/keycloak/database-ca.crt
+    mode: "0644"
+  notify: Restart Keycloak
 
 - name: Keycloak config
   ansible.builtin.template:
@@ -103,22 +92,30 @@
     group: keycloak
     mode: "0640"
   diff: false
-  register: realm_file
 
-- name: Was this realm definition imported?
-  ansible.builtin.command: cmp -s /etc/keycloak/realm.json /etc/keycloak/realm.imported.json
+# The checksum of the imported file is kept in the database, so it always tells what the database holds,
+# also after a node or the whole database was rebuilt.
+- name: Which realm definition does the database hold?
+  ansible.builtin.command:
+    cmd: runuser -u postgres -- psql -qtA -v ON_ERROR_STOP=1
+    stdin: SELECT coalesce(shobj_description(oid, 'pg_database'), 'none') FROM pg_database WHERE datname = 'keycloak'
+    chdir: /
   register: realm_imported
   changed_when: false
-  failed_when: false
 
+- name: Checksum of the realm definition
+  ansible.builtin.stat:
+    path: /etc/keycloak/realm.json
+    checksum_algorithm: sha256
+  register: realm_file
+
+# The import works on the database directly, so no node may run meanwhile.
 - name: Import the realm
-  when: realm_imported.rc != 0
+  when: hostvars[groups['keycloak'][0]].realm_imported.stdout != hostvars[groups['keycloak'][0]].realm_file.stat.checksum
   block:
-    - name: Stop Keycloak for the import
-      ansible.builtin.systemd:
-        name: keycloak
-        state: stopped
-        daemon_reload: true
+    - name: Stop Keycloak on all nodes
+      ansible.builtin.shell: "! systemctl is-active -q keycloak || systemctl stop keycloak"
+      changed_when: true
 
     - name: Import
       ansible.builtin.shell: |
@@ -129,28 +126,28 @@
           import --file /etc/keycloak/realm.json --override true
       args:
         chdir: /
+      when: inventory_hostname == groups['keycloak'][0]
 
     - name: Remember the imported definition
-      ansible.builtin.copy:
-        src: /etc/keycloak/realm.json
-        dest: /etc/keycloak/realm.imported.json
-        remote_src: true
-        mode: "0600"
+      ansible.builtin.command:
+        cmd: runuser -u postgres -- psql -qtA -v ON_ERROR_STOP=1
+        stdin: COMMENT ON DATABASE keycloak IS '{{ hostvars[groups['keycloak'][0]].realm_file.stat.checksum }}'
+        chdir: /
+      when: postgres_is_primary
 
-- name: Start Keycloak
+- name: Enable Keycloak
   ansible.builtin.systemd:
     name: keycloak
-    state: started
     enabled: true
     daemon_reload: true
 
 - name: Apply certificate and config changes now
   ansible.builtin.meta: flush_handlers
 
-- name: Keycloak answers with the right issuer
-  ansible.builtin.uri:
-    url: "{{ keycloak_issuer }}/.well-known/openid-configuration"
-  register: discovery
-  until: discovery.status == 200 and discovery.json.issuer == keycloak_issuer
-  retries: 60
-  delay: 3
+- name: Start Keycloak and wait until it answers
+  ansible.builtin.shell:
+    cmd: "{{ lookup('ansible.builtin.file', 'start.sh') }}"
+  environment: "{{ keycloak_start_env | combine({'ACTION': 'start'}) }}"
+  throttle: 1
+  register: keycloak_start
+  changed_when: "'started' in keycloak_start.stdout"

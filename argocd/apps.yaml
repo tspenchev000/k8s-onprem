@@ -1,0 +1,58 @@
+# What Argo CD may deploy, and from where.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: goargo
+  namespace: argocd
+spec:
+  description: The Go app in dev, uat and prod
+  sourceRepos: [https://github.com/tspenchev000/k8s-onprem.git]
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: go-dev }
+    - { server: https://kubernetes.default.svc, namespace: go-uat }
+    - { server: https://kubernetes.default.svc, namespace: go-prod }
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }
+---
+# One application per environment folder: argocdk8s/dev becomes go-dev in the namespace go-dev.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: goargo
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - list:
+        elements:
+          - env: dev
+          - env: uat
+          - env: prod
+  # Deleting this ApplicationSet by mistake must not delete the running apps.
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: go-{{ .env }}
+    spec:
+      project: goargo
+      source:
+        repoURL: https://github.com/tspenchev000/k8s-onprem.git
+        targetRevision: main
+        path: argocdk8s/{{ .env }}
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: go-{{ .env }}
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+        managedNamespaceMetadata:
+          labels:
+            public-gateway: allowed
+            pod-security.kubernetes.io/enforce: restricted
+        retry:
+          limit: 5

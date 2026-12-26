@@ -1,5 +1,6 @@
 db=postgres
-db-url=jdbc:postgresql://127.0.0.1:5432/keycloak
+# Both database nodes: the driver looks for the primary. socketTimeout ends connections to a node that died.
+db-url=jdbc:postgresql://{{ groups['keycloak'] | map('extract', hostvars, 'ansible_host') | map('regex_replace', '$', ':5432') | join(',') }}/keycloak?targetServerType=primary&sslmode=verify-full&sslrootcert=/etc/keycloak/database-ca.crt&connectTimeout=5&socketTimeout=60&tcpKeepAlive=true
 db-username=keycloak
 db-password={{ keycloak_db_password }}
 
@@ -10,5 +11,7 @@ https-certificate-file=/etc/keycloak/keycloak.crt
 https-certificate-key-file=/etc/keycloak/keycloak.key
 # Trust the public CAs for LDAPS to the domain controller.
 truststore-paths=/etc/ssl/certs/ca-certificates.crt
-# A single server: no cluster cache.
-cache=local
+# The nodes share sessions. They find each other through the database and encrypt their traffic.
+cache=ispn
+# Not a virtual IP.
+cache-embedded-network-bind-address={{ ansible_host }}

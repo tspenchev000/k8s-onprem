@@ -1,5 +1,6 @@
 ---
-# Generates the kube-vip static pod (ARP mode, leader election) holding the API VIP.
+# Generates the kube-vip static pod (ARP mode, leader election) holding the API VIP
+# and the addresses of LoadBalancer services (annotation kube-vip.io/loadbalancerIPs).
 # kube_vip_kubeconfig: admin.conf normally; super-admin.conf while bootstrapping the
 # first node (kubeadm >= 1.29 creates admin.conf RBAC only after the API is up).
 # --k8sConfigPath changes only the host path; inside the container kube-vip always
@@ -15,7 +16,7 @@
     /kube-vip manifest pod
     --interface {{ ansible_default_ipv4.interface }}
     --address {{ api_vip }}
-    --controlplane --arp --leaderElection
+    --controlplane --services --arp --leaderElection
     --k8sConfigPath /etc/kubernetes/{{ kube_vip_kubeconfig }}
   register: kube_vip_manifest
   changed_when: false

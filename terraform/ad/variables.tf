@@ -55,8 +55,10 @@ variable "ad_vms" {
     memory_mb = number
     disk_gb   = number
   }))
+  # Vault runs on all three. In name order, so each one is on its own datastore.
   default = {
-    "dc-01"       = { group = "ad_dc", vmid = 10151, ip_host = 151, cores = 2, memory_mb = 2048, disk_gb = 20 }
-    "keycloak-01" = { group = "keycloak", vmid = 10152, ip_host = 152, cores = 2, memory_mb = 3072, disk_gb = 20 }
+    "dc-01"       = { group = "ad_dc", vmid = 10151, ip_host = 151, cores = 2, memory_mb = 3072, disk_gb = 20 }
+    "keycloak-01" = { group = "keycloak", vmid = 10152, ip_host = 152, cores = 2, memory_mb = 4096, disk_gb = 20 }
+    "keycloak-02" = { group = "keycloak", vmid = 10153, ip_host = 153, cores = 2, memory_mb = 4096, disk_gb = 20 }
   }
 }

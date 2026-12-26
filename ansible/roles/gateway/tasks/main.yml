@@ -1,0 +1,21 @@
+---
+# Envoy Gateway: HTTPS for the names in *.base_domain that run in the cluster.
+- name: Install Envoy Gateway and the Gateway API
+  ansible.builtin.command: >-
+    kubectl apply --server-side --force-conflicts
+    -f https://github.com/envoyproxy/gateway/releases/download/{{ envoy_gateway_version }}/install.yaml
+  changed_when: true
+
+- name: Envoy Gateway runs
+  ansible.builtin.command: kubectl -n envoy-gateway-system rollout status deployment/envoy-gateway --timeout=300s
+  changed_when: false
+
+- name: Certificate
+  ansible.builtin.import_tasks: tls.yml
+
+- name: Gateway
+  ansible.builtin.command:
+    cmd: kubectl apply -f -
+    stdin: "{{ lookup('template', 'gateway.yaml.j2') }}"
+  register: gateway_apply
+  changed_when: "'created' in gateway_apply.stdout or 'configured' in gateway_apply.stdout"

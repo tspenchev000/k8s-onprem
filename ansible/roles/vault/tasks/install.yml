@@ -1,0 +1,35 @@
+---
+# Changes nothing in a running Vault, so all nodes can do it at the same time.
+- name: Packages
+  ansible.builtin.apt:
+    name: [curl, unzip, ca-certificates, logrotate]
+    update_cache: true
+    lock_timeout: 600
+
+- name: vault user
+  ansible.builtin.user:
+    name: vault
+    system: true
+    home: /var/lib/vault
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Download Vault {{ vault_version }}
+  ansible.builtin.get_url:
+    url: "https://releases.hashicorp.com/vault/{{ vault_version }}/vault_{{ vault_version }}_linux_amd64.zip"
+    dest: "/var/cache/vault-{{ vault_version }}.zip"
+    checksum: "sha256:{{ vault_sha256 }}"
+    mode: "0644"
+
+- name: Version dir
+  ansible.builtin.file:
+    path: "/opt/vault-{{ vault_version }}"
+    state: directory
+    mode: "0755"
+
+- name: Unpack Vault
+  ansible.builtin.unarchive:
+    src: "/var/cache/vault-{{ vault_version }}.zip"
+    dest: "/opt/vault-{{ vault_version }}"
+    remote_src: true
+    creates: "/opt/vault-{{ vault_version }}/vault"

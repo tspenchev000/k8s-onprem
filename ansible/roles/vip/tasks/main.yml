@@ -1,0 +1,24 @@
+---
+# Virtual IPs of Vault and Keycloak (service_vips). Each service has its own address and port, and users
+# connect to it directly: there is no reverse proxy.
+- name: keepalived
+  ansible.builtin.apt:
+    name: [keepalived, curl]
+    update_cache: true
+    lock_timeout: 600
+
+- name: keepalived config
+  ansible.builtin.template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    mode: "0644"
+  notify: Restart keepalived
+
+- name: Start keepalived
+  ansible.builtin.systemd:
+    name: keepalived
+    state: started
+    enabled: true
+
+- name: Apply config changes now
+  ansible.builtin.meta: flush_handlers

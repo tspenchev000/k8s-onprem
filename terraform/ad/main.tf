@@ -1,4 +1,4 @@
-# Test AD domain controller (Samba) and Keycloak. Separate state from the cluster,
+# Three VMs for the test AD domain controller (Samba), Keycloak and Vault. Separate state from the cluster,
 # so building or destroying these VMs never touches the Kubernetes nodes.
 locals {
   prefix = split("/", var.network_cidr)[1]
@@ -14,7 +14,7 @@ resource "proxmox_virtual_environment_vm" "ad" {
   for_each = local.vms
 
   name        = each.key
-  description = "Test identity server for Kubernetes sign-in - managed by Terraform (k8s-onprem/terraform/ad)"
+  description = "Sign-in and Vault server for Kubernetes - managed by Terraform (k8s-onprem/terraform/ad)"
   node_name   = var.proxmox_node
   vm_id       = each.value.vmid
   tags        = ["k8s-ad"]

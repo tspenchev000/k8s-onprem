@@ -6,6 +6,8 @@
 	server role = active directory domain controller
 	idmap_ldb:use rfc2307 = yes
 	dns forwarder = {{ ad_dns_forwarder }}
+	# Without this, Samba would publish the Vault virtual IP as an address of the DC.
+	interfaces = lo {{ ad_dc_ip }}
 	tls enabled = yes
 	tls certfile = /etc/samba/tls/tls.crt
 	tls keyfile = /etc/samba/tls/tls.key

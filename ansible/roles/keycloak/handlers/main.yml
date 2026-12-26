@@ -1,6 +1,7 @@
 ---
+# One node after the other, so sign-in keeps working.
 - name: Restart Keycloak
-  ansible.builtin.systemd:
-    name: keycloak
-    state: restarted
-    daemon_reload: true
+  ansible.builtin.shell:
+    cmd: "{{ lookup('ansible.builtin.file', 'start.sh') }}"
+  environment: "{{ keycloak_start_env | combine({'ACTION': 'restart'}) }}"
+  throttle: 1

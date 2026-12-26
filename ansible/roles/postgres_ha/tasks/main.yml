@@ -1,0 +1,97 @@
+---
+# PostgreSQL on both Keycloak nodes. Patroni runs it, copies the data to the second node and makes
+# that one the primary if the first fails.
+- name: Config dirs
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [/etc/postgresql-common, /etc/patroni]
+
+- name: No default database cluster
+  ansible.builtin.copy:
+    dest: /etc/postgresql-common/createcluster.conf
+    content: "create_main_cluster = false\n"
+    mode: "0644"
+
+- name: Packages
+  ansible.builtin.apt:
+    name: [postgresql-16, patroni, python3-psycopg2]
+    policy_rc_d: 101
+    update_cache: true
+    lock_timeout: 600
+
+- name: Stop a PostgreSQL that Patroni doesn't run
+  ansible.builtin.systemd:
+    name: postgresql
+    state: stopped
+    enabled: false
+
+- name: Certificate dir
+  ansible.builtin.file:
+    path: /etc/patroni/pki
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0700"
+
+- name: Certificate
+  ansible.builtin.copy:
+    src: "{{ ad_secrets_dir | expanduser }}/pki/{{ item.src }}"
+    dest: "/etc/patroni/pki/{{ item.dest }}"
+    owner: postgres
+    group: postgres
+    mode: "0600"
+  diff: false
+  loop:
+    - { src: ca.crt, dest: ca.crt }
+    - { src: "{{ ansible_host }}.crt", dest: node.crt }
+    - { src: "{{ ansible_host }}.key", dest: node.key }
+  notify: Reload Patroni
+
+- name: Patroni config
+  ansible.builtin.template:
+    src: patroni.yml.j2
+    dest: /etc/patroni/config.yml
+    owner: postgres
+    group: postgres
+    mode: "0600"
+  diff: false
+  notify: Reload Patroni
+
+- name: Start Patroni
+  ansible.builtin.systemd:
+    name: patroni
+    state: started
+    enabled: true
+
+- name: Apply config changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Both nodes run, one of them as the primary
+  ansible.builtin.command: patronictl -c /etc/patroni/config.yml list -f json
+  register: patroni_list
+  until: >-
+    patroni_list.rc == 0
+    and (patroni_list.stdout | from_json | map(attribute='State') | select('in', ['running', 'streaming']) | list | length) == groups['keycloak'] | length
+    and (patroni_list.stdout | from_json | selectattr('Role', 'equalto', 'Leader') | list | length) == 1
+  retries: 40
+  delay: 3
+  changed_when: false
+
+- name: Is this node the primary?
+  ansible.builtin.set_fact:
+    postgres_is_primary: "{{ (patroni_list.stdout | from_json | selectattr('Role', 'equalto', 'Leader') | first).Member == inventory_hostname }}"
+
+# psql reads the statements from stdin, so the password isn't in the process list.
+- name: Database and database user
+  ansible.builtin.command:
+    cmd: runuser -u postgres -- psql -qtA -v ON_ERROR_STOP=1
+    stdin: |
+      SELECT 'CREATE ROLE keycloak LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'keycloak') \gexec
+      ALTER ROLE keycloak PASSWORD '{{ keycloak_db_password }}';
+      SELECT 'CREATE DATABASE keycloak OWNER keycloak' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'keycloak') \gexec
+    chdir: /
+  no_log: true
+  changed_when: false
+  when: postgres_is_primary

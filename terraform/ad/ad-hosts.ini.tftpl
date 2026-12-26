@@ -12,5 +12,9 @@ ${name} ansible_host=${vm.ip}
 ad_dc
 keycloak
 
+# Vault needs three nodes to survive the loss of one.
+[vault:children]
+identity
+
 [identity:vars]
 ansible_user=${vm_user}

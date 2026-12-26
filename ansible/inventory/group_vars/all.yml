@@ -61,6 +61,8 @@ ad_secrets_dir: "~/.k8s-ad"
 # "-1" at the end satisfies the AD password policy (digit and symbol).
 ad_admin_password: "{{ lookup('password', ad_secrets_dir ~ '/ad-administrator.password length=24 chars=ascii_letters,digits') }}-1"
 ad_test_password: "{{ lookup('password', ad_secrets_dir ~ '/test-users.password length=16 chars=ascii_letters,digits') }}-1"
+postgres_admin_password: "{{ lookup('password', ad_secrets_dir ~ '/postgres-admin.password length=32 chars=ascii_letters,digits') }}"
+postgres_replication_password: "{{ lookup('password', ad_secrets_dir ~ '/postgres-replication.password length=32 chars=ascii_letters,digits') }}"
 keycloak_db_password: "{{ lookup('password', ad_secrets_dir ~ '/keycloak-db.password length=32 chars=ascii_letters,digits') }}"
 keycloak_admin_password: "{{ lookup('password', ad_secrets_dir ~ '/keycloak-admin.password length=24 chars=ascii_letters,digits') }}"
 # Users are NAME@this. An existing domain can't be renamed: destroy.sh ad, then deploy.sh ad.
@@ -87,9 +89,42 @@ ad_admins_group: SG-K8S-ADMINS
 keycloak_version: "26.8.3"
 keycloak_sha256: 93c1f35fe34d210332c54f16ce7feb6e01b4da456baa5d6700d18125b98e2641
 keycloak_host: "key-ad.{{ base_domain }}"
-keycloak_ip: "{{ hostvars[groups['keycloak'][0]].ansible_host }}"
+# Virtual IP of the two Keycloak nodes.
+keycloak_vip: 192.168.9.154
 keycloak_port: 8443
 keycloak_realm: onprem
 keycloak_client_id: kubernetes
 keycloak_url: "https://{{ keycloak_host }}:{{ keycloak_port }}"
 keycloak_issuer: "{{ keycloak_url }}/realms/{{ keycloak_realm }}"
+
+# ---------- Step 4: Vault ----------
+vault_version: "2.2.3"
+vault_sha256: 20510e55f84c231b78d216539fa0fc8e0116ce1e67ddd6b0f6d57eb730fc3216
+vault_host: "vault.{{ base_domain }}"
+vault_url: "https://{{ vault_host }}"
+# Virtual IP, always on the active Vault node.
+vault_vip: 192.168.9.150
+# Unseal keys and the admin password, on the automation host only.
+vault_secrets_dir: "~/.k8s-vault"
+vault_init_file: "{{ vault_secrets_dir }}/init.json"
+vault_admin_password: "{{ lookup('password', vault_secrets_dir ~ '/admin.password length=32 chars=ascii_letters,digits') }}"
+# Each gets a secret "secret/<env>" that only the service account goargo in the namespace go-<env> can read.
+vault_app_envs: [dev, uat, prod]
+# kubeadm's default issuer of service account tokens.
+vault_k8s_issuer: https://kubernetes.default.svc.cluster.local
+# For the vault command on a node, talking to that node itself.
+vault_local_env:
+  VAULT_ADDR: https://127.0.0.1
+  VAULT_TLS_SERVER_NAME: "{{ vault_host }}"
+
+# keepalived holds these addresses, each on a node where the check succeeds. id: unique among VRRP routers
+# in the VLAN. The checks ask the node itself, so they don't verify the certificate.
+service_vips:
+  - { name: vault, group: vault, ip: "{{ vault_vip }}", id: 150, check: "https://127.0.0.1/v1/sys/health" }
+  - { name: keycloak, group: keycloak, ip: "{{ keycloak_vip }}", id: 154, check: "https://127.0.0.1:{{ keycloak_port }}/realms/{{ keycloak_realm }}" }
+
+# ---------- Step 5: Argo CD and the app ----------
+envoy_gateway_version: "v1.10.1"
+# Virtual IP for web names in the cluster (*.base_domain). kube-vip holds it on a master.
+gateway_vip: 192.168.9.155
+argocd_host: "argocd.{{ base_domain }}"

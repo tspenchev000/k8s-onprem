@@ -1,0 +1,77 @@
+---
+# HashiCorp Vault on the three VMs of AD and Keycloak, for an existing cluster. Run it with scripts/deploy.sh vault.
+- name: Secrets folder and certificate on the automation host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Secrets dir
+      ansible.builtin.file:
+        path: "{{ vault_secrets_dir | expanduser }}"
+        state: directory
+        mode: "0700"
+    - ansible.builtin.include_role:
+        name: public_cert
+      vars:
+        public_cert_hosts: ["{{ vault_host }}"]
+
+# With this public key Vault checks the tokens of pods by itself. It needs no access to the cluster.
+- name: Public key of the cluster's service account tokens
+  hosts: masters[0]
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read sa.pub
+      ansible.builtin.slurp:
+        src: /etc/kubernetes/pki/sa.pub
+      register: sa_public_key
+
+- name: Install Vault
+  hosts: vault
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 600
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+      failed_when: false
+    - ansible.builtin.include_role:
+        name: vault
+        tasks_from: install.yml
+
+# One node at a time: a restarted node is sealed, and two of three must stay up.
+- name: Vault
+  hosts: vault
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - vault
+
+- name: Virtual IP
+  hosts: vault
+  become: true
+  roles:
+    - vip
+  tasks:
+    - name: The active node answers on {{ vault_vip }}
+      ansible.builtin.command: >-
+        curl -fsS --max-time 5 --resolve {{ vault_host }}:443:{{ vault_vip }} https://{{ vault_host }}/v1/sys/health
+      register: vip_health
+      until: vip_health.rc == 0
+      retries: 20
+      delay: 3
+      changed_when: false
+
+- name: Policies, sign-in for the app and its secrets
+  hosts: vault[0]
+  become: true
+  gather_facts: false
+  tasks:
+    - ansible.builtin.include_role:
+        name: vault
+        tasks_from: configure.yml

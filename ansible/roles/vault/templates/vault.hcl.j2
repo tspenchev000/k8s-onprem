@@ -1,0 +1,28 @@
+# Managed by Ansible (k8s-onprem).
+ui           = true
+cluster_name = "{{ cluster_name }}"
+api_addr     = "{{ vault_url }}"
+cluster_addr = "https://{{ ansible_host }}:8201"
+
+# Recommended with Raft storage. The VMs have no swap, and the systemd unit forbids it too.
+disable_mlock = true
+
+listener "tcp" {
+  address         = "0.0.0.0:443"
+  # The default is the port above plus one, which wouldn't match cluster_addr.
+  cluster_address = "0.0.0.0:8201"
+  tls_cert_file   = "/etc/vault/tls.crt"
+  tls_key_file    = "/etc/vault/tls.key"
+  tls_min_version = "tls12"
+}
+
+storage "raft" {
+  path    = "/var/lib/vault"
+  node_id = "{{ inventory_hostname }}"
+{% for h in groups['vault'] if h != inventory_hostname %}
+  retry_join {
+    leader_api_addr       = "https://{{ hostvars[h].ansible_host }}:443"
+    leader_tls_servername = "{{ vault_host }}"
+  }
+{% endfor %}
+}

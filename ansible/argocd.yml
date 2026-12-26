@@ -1,0 +1,66 @@
+---
+# Entry point for web names in the cluster (Envoy Gateway) and Argo CD, which deploys the app.
+# Run it with scripts/deploy.sh argocd.
+- name: kube-vip also serves LoadBalancer addresses
+  hosts: masters
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  tasks:
+    - ansible.builtin.include_role:
+        name: control_plane
+        tasks_from: kube-vip.yml
+      vars:
+        kube_vip_kubeconfig: admin.conf
+
+- name: Gateway and Argo CD
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  environment:
+    KUBECONFIG: "{{ local_kubeconfig }}"
+  tasks:
+    - ansible.builtin.include_role:
+        name: public_cert
+      vars:
+        public_cert_hosts: ["{{ argocd_host }}"]
+
+    # kube-vip restarted above, so the API address may be away for a moment.
+    - name: The API answers
+      ansible.builtin.command: kubectl get --raw /readyz
+      register: api_ready
+      until: api_ready.rc == 0
+      retries: 24
+      delay: 5
+      changed_when: false
+
+    - ansible.builtin.include_role:
+        name: gateway
+
+    # Server-side, because these CRDs are too large for a client-side apply.
+    - name: Install Argo CD
+      ansible.builtin.command: kubectl apply --server-side --force-conflicts -k {{ playbook_dir }}/../argocd
+      register: argocd_apply
+      until: argocd_apply.rc == 0
+      retries: 3
+      delay: 10
+      changed_when: true
+
+    - name: Argo CD runs
+      ansible.builtin.command: "kubectl -n argocd rollout status {{ item }} --timeout=300s"
+      loop: [deployment/argocd-server, deployment/argocd-repo-server, deployment/argocd-applicationset-controller, statefulset/argocd-application-controller]
+      changed_when: false
+
+    - name: The app for all environments
+      ansible.builtin.command: kubectl apply -f {{ playbook_dir }}/../argocd/apps.yaml
+      register: apps_apply
+      changed_when: "'created' in apps_apply.stdout or 'configured' in apps_apply.stdout"
+
+    - name: Argo CD answers on {{ gateway_vip }}
+      ansible.builtin.command: >-
+        curl -fsS -o /dev/null --max-time 5 --resolve {{ argocd_host }}:443:{{ gateway_vip }} https://{{ argocd_host }}/healthz
+      register: argocd_health
+      until: argocd_health.rc == 0
+      retries: 40
+      delay: 3
+      changed_when: false

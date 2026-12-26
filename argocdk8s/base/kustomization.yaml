@@ -1,0 +1,9 @@
+# Common to all environments. Argo CD deploys the folders dev, uat and prod, not this one.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - serviceaccount.yaml
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
+  - httproute.yaml

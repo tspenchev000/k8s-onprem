@@ -1,8 +1,8 @@
 [Unit]
 Description=Keycloak {{ keycloak_version }}
 Wants=network-online.target
-After=network-online.target postgresql.service
-Requires=postgresql.service
+After=network-online.target patroni.service
+StartLimitIntervalSec=0
 
 [Service]
 User=keycloak

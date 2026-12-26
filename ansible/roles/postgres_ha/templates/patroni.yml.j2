@@ -1,0 +1,74 @@
+# Managed by Ansible (k8s-onprem).
+scope: keycloak
+namespace: /patroni/
+name: {{ inventory_hostname }}
+
+restapi:
+  listen: {{ ansible_host }}:8008
+  connect_address: {{ ansible_host }}:8008
+  certfile: /etc/patroni/pki/node.crt
+  keyfile: /etc/patroni/pki/node.key
+  cafile: /etc/patroni/pki/ca.crt
+  verify_client: required
+ctl:
+  cacert: /etc/patroni/pki/ca.crt
+  certfile: /etc/patroni/pki/node.crt
+  keyfile: /etc/patroni/pki/node.key
+
+etcd3:
+  protocol: https
+  hosts:
+{% for h in groups['identity'] %}
+    - {{ hostvars[h].ansible_host }}:2379
+{% endfor %}
+  cacert: /etc/patroni/pki/ca.crt
+  cert: /etc/patroni/pki/node.crt
+  key: /etc/patroni/pki/node.key
+
+# Used once, when the database is created. Later changes: patronictl edit-config
+bootstrap:
+  dcs:
+    ttl: 30
+    loop_wait: 10
+    retry_timeout: 10
+    # A change is confirmed only when both nodes have it. With one node left, it works alone.
+    synchronous_mode: true
+    postgresql:
+      use_pg_rewind: true
+  initdb:
+    - encoding: UTF8
+    - locale: C.UTF-8
+    - data-checksums
+
+postgresql:
+  listen: {{ ansible_host }}:5432
+  connect_address: {{ ansible_host }}:5432
+  data_dir: /var/lib/postgresql/16/patroni
+  bin_dir: /usr/lib/postgresql/16/bin
+  pgpass: /var/lib/postgresql/.pgpass-patroni
+  use_unix_socket: true
+  authentication:
+    superuser:
+      username: postgres
+      password: {{ postgres_admin_password }}
+      sslmode: verify-full
+      sslrootcert: /etc/patroni/pki/ca.crt
+    replication:
+      username: replicator
+      password: {{ postgres_replication_password }}
+      sslmode: verify-full
+      sslrootcert: /etc/patroni/pki/ca.crt
+  parameters:
+    unix_socket_directories: /var/run/postgresql
+    password_encryption: scram-sha-256
+    ssl: "on"
+    ssl_cert_file: /etc/patroni/pki/node.crt
+    ssl_key_file: /etc/patroni/pki/node.key
+    ssl_ca_file: /etc/patroni/pki/ca.crt
+  pg_hba:
+    - local all all peer
+{% for h in groups['keycloak'] %}
+    - hostssl replication replicator {{ hostvars[h].ansible_host }}/32 scram-sha-256
+    - hostssl all postgres {{ hostvars[h].ansible_host }}/32 scram-sha-256
+    - hostssl keycloak keycloak {{ hostvars[h].ansible_host }}/32 scram-sha-256
+{% endfor %}

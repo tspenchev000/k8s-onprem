@@ -104,15 +104,16 @@
   changed_when: false
 
 # This DC answers for all of {{ ad_domain }}, so it must know the other names in it too.
-- name: DNS records for Keycloak and the API
+- name: DNS records for Keycloak, the API and Vault
   ansible.builtin.shell: |
     set -eu
     records="$(samba-tool dns query 127.0.0.1 {{ ad_domain }} {{ item.host.split('.')[0] }} A -P 2>/dev/null || true)"
     if echo "$records" | grep -qF 'A: {{ item.ip }} '; then echo unchanged; exit 0; fi
     samba-tool dns add 127.0.0.1 {{ ad_domain }} {{ item.host.split('.')[0] }} A {{ item.ip }} -P
   loop:
-    - { host: "{{ keycloak_host }}", ip: "{{ keycloak_ip }}" }
+    - { host: "{{ keycloak_host }}", ip: "{{ keycloak_vip }}" }
     - { host: "{{ api_public_host }}", ip: "{{ hostvars[groups['masters'][0]].api_vip }}" }
+    - { host: "{{ vault_host }}", ip: "{{ vault_vip }}" }
   register: dns_record
   changed_when: "'unchanged' not in dns_record.stdout"
 

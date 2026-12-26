@@ -1,0 +1,6 @@
+---
+# Reads pg_hba, certificates and most settings again without a restart.
+- name: Reload Patroni
+  ansible.builtin.systemd:
+    name: patroni
+    state: reloaded

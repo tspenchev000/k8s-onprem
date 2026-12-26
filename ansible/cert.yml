@@ -1,6 +1,7 @@
 ---
 # Copy a renewed wildcard certificate to all servers that use it. Run it with scripts/deploy.sh cert.
-# kube-apiserver picks the new files up by itself. Samba and Keycloak restart if the files changed.
+# kube-apiserver picks the new files up by itself. Samba and Keycloak restart if the files changed;
+# Vault only reloads, because a restart would seal it.
 - name: Public API certificate
   hosts: masters
   become: true
@@ -36,15 +37,24 @@
   become: true
   gather_facts: false
   tasks:
+    - name: Is Samba set up here? (the VM may be there only for Vault)
+      ansible.builtin.stat:
+        path: /etc/samba/tls
+      register: samba_config
     - ansible.builtin.include_role:
         name: samba_ad
         tasks_from: tls.yml
+      when: samba_config.stat.exists
 
 - name: Keycloak certificate
   hosts: keycloak
   become: true
   gather_facts: false
   tasks:
+    - name: Is Keycloak set up here?
+      ansible.builtin.stat:
+        path: /etc/keycloak/keycloak.conf
+      register: keycloak_config
     - ansible.builtin.include_role:
         name: public_cert
       vars:
@@ -52,3 +62,35 @@
     - ansible.builtin.include_role:
         name: keycloak
         tasks_from: tls.yml
+      when: keycloak_config.stat.exists
+
+- name: Vault certificate, where Vault is installed
+  hosts: vault
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Look for the Vault config
+      ansible.builtin.stat:
+        path: /etc/vault/vault.hcl
+      register: vault_config
+    - name: Vault certificate
+      ansible.builtin.include_role:
+        name: vault
+        tasks_from: tls.yml
+      when: vault_config.stat.exists
+
+- name: Certificate of the web names in the cluster
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  environment:
+    KUBECONFIG: "{{ local_kubeconfig }}"
+  tasks:
+    - name: Is the gateway installed?
+      ansible.builtin.command: kubectl get namespace envoy-gateway-system --ignore-not-found -o name
+      register: gateway_namespace
+      changed_when: false
+    - ansible.builtin.include_role:
+        name: gateway
+        tasks_from: tls.yml
+      when: gateway_namespace.stdout | length > 0

@@ -1,0 +1,27 @@
+# Managed by Ansible (k8s-onprem).
+ETCD_NAME={{ inventory_hostname }}
+ETCD_DATA_DIR=/var/lib/etcd/onprem
+ETCD_LISTEN_PEER_URLS=https://{{ ansible_host }}:2380
+ETCD_LISTEN_CLIENT_URLS=https://{{ ansible_host }}:2379
+ETCD_INITIAL_ADVERTISE_PEER_URLS=https://{{ ansible_host }}:2380
+ETCD_ADVERTISE_CLIENT_URLS=https://{{ ansible_host }}:2379
+{% set members = [] %}
+{% for h in groups['identity'] %}
+{% set _ = members.append(h ~ '=https://' ~ hostvars[h].ansible_host ~ ':2380') %}
+{% endfor %}
+ETCD_INITIAL_CLUSTER={{ members | join(',') }}
+ETCD_INITIAL_CLUSTER_TOKEN=k8s-onprem-identity
+ETCD_INITIAL_CLUSTER_STATE=new
+# Only nodes with a certificate from the internal CA may connect.
+ETCD_CLIENT_CERT_AUTH=true
+ETCD_TRUSTED_CA_FILE=/etc/etcd/pki/ca.crt
+ETCD_CERT_FILE=/etc/etcd/pki/node.crt
+ETCD_KEY_FILE=/etc/etcd/pki/node.key
+ETCD_PEER_CLIENT_CERT_AUTH=true
+ETCD_PEER_TRUSTED_CA_FILE=/etc/etcd/pki/ca.crt
+ETCD_PEER_CERT_FILE=/etc/etcd/pki/node.crt
+ETCD_PEER_KEY_FILE=/etc/etcd/pki/node.key
+# Tolerates slow disks.
+ETCD_HEARTBEAT_INTERVAL=250
+ETCD_ELECTION_TIMEOUT=2500
+ETCD_AUTO_COMPACTION_RETENTION=1

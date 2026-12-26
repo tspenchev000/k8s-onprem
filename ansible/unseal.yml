@@ -1,0 +1,10 @@
+---
+# A Vault node is sealed after every restart. Run this with scripts/deploy.sh unseal.
+- name: Unseal Vault
+  hosts: vault
+  become: true
+  gather_facts: false
+  tasks:
+    - ansible.builtin.include_role:
+        name: vault
+        tasks_from: unseal.yml

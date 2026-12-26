@@ -1,0 +1,46 @@
+---
+# Only once in the life of the cluster. The unseal keys exist nowhere but in init.json.
+- name: Are there unseal keys from an earlier run?
+  ansible.builtin.stat:
+    path: "{{ vault_init_file | expanduser }}"
+  register: init_file
+  delegate_to: localhost
+  become: false
+
+# If this node was rebuilt, the others still have the data: creating a second cluster would split them.
+- name: Which nodes already belong to a Vault cluster?
+  ansible.builtin.shell: |
+    {% for h in groups['vault'] %}
+    curl -s --max-time 5 --retry 10 --retry-delay 2 --retry-connrefused{{ '' if h == inventory_hostname else ' --retry-max-time 5' }} \
+      --resolve {{ vault_host }}:443:{{ hostvars[h].ansible_host }} https://{{ vault_host }}/v1/sys/init | grep -q '"initialized":true' && echo {{ h }}
+    {% endfor %}
+    true
+  register: vault_members
+  changed_when: false
+
+- name: The keys and the cluster belong together
+  ansible.builtin.assert:
+    that: init_file.stat.exists == (vault_members.stdout_lines | length > 0)
+    fail_msg: >-
+      {{ vault_init_file ~ ' holds the keys of a Vault cluster that is gone, or whose nodes are all down. Start the nodes, or move the file away to create a new, empty cluster.'
+         if init_file.stat.exists else
+         'A Vault cluster already exists, but ' ~ vault_init_file ~ ' is missing. Restore the file from your backup.' }}
+
+- name: New cluster
+  when: not init_file.stat.exists
+  block:
+    # Five keys, any three of them unseal.
+    - name: Create the cluster
+      ansible.builtin.command: vault operator init -key-shares=5 -key-threshold=3 -format=json
+      environment: "{{ vault_local_env }}"
+      register: vault_init
+      no_log: true
+
+    - name: Save the unseal keys on the automation host
+      ansible.builtin.copy:
+        dest: "{{ vault_init_file | expanduser }}"
+        content: "{{ vault_init.stdout }}"
+        mode: "0600"
+      no_log: true
+      delegate_to: localhost
+      become: false

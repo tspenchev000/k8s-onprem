@@ -1,0 +1,16 @@
+# https://go-dev.zone21.zoroto.net
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: go-dev
+resources: [../base]
+images:
+  - name: zorotonet/goargo
+    newTag: "0.1.0"
+patches:
+  - target: { kind: Deployment, name: goargo }
+    patch: |
+      - { op: test, path: /spec/template/spec/containers/0/env/0/name, value: GOAPP_ENV }
+      - { op: replace, path: /spec/template/spec/containers/0/env/0/value, value: dev }
+  - target: { kind: HTTPRoute, name: goargo }
+    patch: |
+      - { op: replace, path: /spec/hostnames/0, value: go-dev.zone21.zoroto.net }

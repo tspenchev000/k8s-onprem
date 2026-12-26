@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Delete the cluster VMs from Proxmox, or with "ad" only the AD and Keycloak VMs.
+# Delete the cluster VMs from Proxmox, or with "ad" only the AD, Keycloak and Vault VMs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${PROXMOX_VE_ENDPOINT:?source ~/.proxmox.env first}"
@@ -14,9 +14,14 @@ case "${1:-cluster}" in
       echo "The cluster signs users in through these VMs. Without them only admin.conf works,"
       echo "until you run: deploy.sh entra"
     fi
+    if [[ -f ~/.k8s-vault/init.json ]]; then echo "This also deletes Vault with all secrets in it."; fi
     var_file=()
     [[ -f terraform/terraform.tfvars ]] && var_file=(-var-file=../terraform.tfvars)
     terraform -chdir=terraform/ad destroy "${var_file[@]}"
+    # The unseal keys are useless now, and would stop deploy.sh vault from creating a new Vault.
+    if [[ -f ~/.k8s-vault/init.json ]]; then
+      mv ~/.k8s-vault/init.json ~/.k8s-vault/"init.json.destroyed-$(date +%Y%m%d-%H%M%S)"
+    fi
     ;;
   *) echo "Usage: $0 [cluster|ad]" >&2; exit 1 ;;
 esac

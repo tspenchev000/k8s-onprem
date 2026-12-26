@@ -1,0 +1,13 @@
+---
+- name: Certificate of {{ vault_host }}
+  ansible.builtin.copy:
+    src: "{{ item.src | expanduser }}"
+    dest: "/etc/vault/{{ item.dest }}"
+    owner: root
+    group: vault
+    mode: "0640"
+  diff: false
+  loop:
+    - { src: "{{ public_tls_cert }}", dest: tls.crt }
+    - { src: "{{ public_tls_key }}", dest: tls.key }
+  notify: Reload Vault

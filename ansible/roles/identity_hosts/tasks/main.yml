@@ -12,6 +12,6 @@
     marker: "# {mark} k8s-onprem identity servers"
     block: |
       {{ ad_dc_ip }} {{ ad_dc_host }}
-      {{ keycloak_ip }} {{ keycloak_host }}
+      {{ keycloak_vip }} {{ keycloak_host }}
     unsafe_writes: true
   loop: "{{ ['/etc/hosts'] + (['/etc/cloud/templates/hosts.debian.tmpl'] if hosts_template.stat.exists else []) }}"

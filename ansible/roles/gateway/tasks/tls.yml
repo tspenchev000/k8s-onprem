@@ -1,0 +1,11 @@
+---
+# Envoy uses a changed Secret at once.
+- name: Wildcard certificate as a Secret
+  ansible.builtin.shell: |
+    set -eu
+    kubectl create secret tls wildcard-tls -n envoy-gateway-system --cert="$CERT" --key="$KEY" --dry-run=client -o yaml \
+      | kubectl apply --server-side --force-conflicts -f -
+  environment:
+    CERT: "{{ public_tls_cert | expanduser }}"
+    KEY: "{{ public_tls_key | expanduser }}"
+  changed_when: false

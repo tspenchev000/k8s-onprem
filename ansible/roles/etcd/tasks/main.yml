@@ -1,0 +1,59 @@
+---
+# etcd holds the vote on which PostgreSQL node is the primary (used by Patroni). Not the cluster's etcd.
+# Installed without starting it: the package's default config would create a single-node cluster.
+- name: Package
+  ansible.builtin.apt:
+    name: [etcd-server, etcd-client]
+    policy_rc_d: 101
+    update_cache: true
+    lock_timeout: 600
+
+- name: Certificate dir
+  ansible.builtin.file:
+    path: /etc/etcd/pki
+    state: directory
+    owner: root
+    group: etcd
+    mode: "0750"
+
+- name: Certificate
+  ansible.builtin.copy:
+    src: "{{ ad_secrets_dir | expanduser }}/pki/{{ item.src }}"
+    dest: "/etc/etcd/pki/{{ item.dest }}"
+    owner: root
+    group: etcd
+    mode: "0640"
+  diff: false
+  loop:
+    - { src: ca.crt, dest: ca.crt }
+    - { src: "{{ ansible_host }}.crt", dest: node.crt }
+    - { src: "{{ ansible_host }}.key", dest: node.key }
+  notify: Restart etcd
+
+- name: etcd config
+  ansible.builtin.template:
+    src: etcd.j2
+    dest: /etc/default/etcd
+    mode: "0644"
+  notify: Restart etcd
+
+# The first start waits for the other members, so all nodes do it at the same time.
+- name: Start etcd
+  ansible.builtin.systemd:
+    name: etcd
+    state: started
+    enabled: true
+
+- name: Apply config changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: etcd is healthy
+  ansible.builtin.command: >-
+    etcdctl --endpoints https://{{ ansible_host }}:2379 --cacert /etc/etcd/pki/ca.crt
+    --cert /etc/etcd/pki/node.crt --key /etc/etcd/pki/node.key endpoint health
+  environment: { ETCDCTL_API: "3" }
+  register: etcd_health
+  until: etcd_health.rc == 0
+  retries: 20
+  delay: 3
+  changed_when: false

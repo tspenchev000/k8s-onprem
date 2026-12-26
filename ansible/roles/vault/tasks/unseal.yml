@@ -1,0 +1,12 @@
+---
+# The keys go in through stdin, so they are in no process list and in no file on the node.
+- name: Unseal this node and wait until it is part of the cluster
+  ansible.builtin.shell:
+    cmd: "{{ lookup('ansible.builtin.file', 'unseal.sh') }}"
+    executable: /bin/bash
+    stdin: "{{ (lookup('ansible.builtin.file', vault_init_file | expanduser) | from_json).unseal_keys_b64[:3] | join('\n') }}"
+  environment:
+    API: "https://{{ vault_host }}/v1/sys"
+    RESOLVE: "{{ vault_host }}:443:127.0.0.1"
+  register: vault_unseal
+  changed_when: "'unsealed' in vault_unseal.stdout"

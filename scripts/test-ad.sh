@@ -18,7 +18,7 @@ conf="$PWD/kubeconfig/ad-user.conf"
 password="$(cat "$secrets/test-users.password")-1"
 issuer="$(sed -n 's/.*--oidc-issuer-url=//p' "$conf")"
 client="$(sed -n 's/.*--oidc-client-id=//p' "$conf")"
-keycloak_ip="$(sed -n '/^\[keycloak\]/,/^$/s/.*ansible_host=//p' ansible/inventory/ad-hosts.ini)"
+keycloak_ip="$(sed -n 's/^keycloak_vip: *//p' ansible/inventory/group_vars/all.yml)"
 hostport="${issuer#https://}"
 hostport="${hostport%%/*}"
 redirect=http://localhost:8000

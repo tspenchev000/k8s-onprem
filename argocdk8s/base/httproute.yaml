@@ -1,0 +1,13 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: goargo
+spec:
+  parentRefs:
+    - name: public
+      namespace: envoy-gateway-system
+  hostnames: [set-per-environment.invalid]
+  rules:
+    - backendRefs:
+        - name: goargo
+          port: 80

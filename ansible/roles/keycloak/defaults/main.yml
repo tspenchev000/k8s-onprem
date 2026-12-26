@@ -1,0 +1,4 @@
+---
+keycloak_start_env:
+  URL: "{{ keycloak_issuer }}/.well-known/openid-configuration"
+  RESOLVE: "{{ keycloak_host }}:{{ keycloak_port }}:127.0.0.1"
