@@ -5,7 +5,7 @@ metadata:
   labels:
     app.kubernetes.io/name: goargo
 spec:
-  replicas: 2
+  replicas: 1 # prod has more, see its kustomization.yaml
   selector:
     matchLabels:
       app.kubernetes.io/name: goargo

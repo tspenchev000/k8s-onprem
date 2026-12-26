@@ -6,6 +6,9 @@ resources: [../base]
 images:
   - name: zorotonet/goargo
     newTag: "0.1.0"
+replicas:
+  - name: goargo
+    count: 3
 patches:
   - target: { kind: Deployment, name: goargo }
     patch: |

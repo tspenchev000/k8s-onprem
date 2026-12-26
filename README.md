@@ -307,7 +307,7 @@ Argo CD deploys the app from this repo, branch `main`, and keeps the cluster equ
 | `argocdk8s/uat` | `go-uat` | https://go-uat.zone21.zoroto.net |
 | `argocdk8s/prod` | `go-prod` | https://go-prod.zone21.zoroto.net |
 
-`argocdk8s/base` has what all three share. Each environment has its own image tag (`newTag` in `kustomization.yaml`). To release a version, change the tag in `dev`, commit and push, and then do the same in `uat` and `prod`. Argo CD looks for changes every few minutes.
+`argocdk8s/base` has what all three share. The app runs with one replica, and with three in `prod`. Each environment has its own image tag (`newTag` in `kustomization.yaml`). To release a version, change the tag in `dev`, commit and push, and then do the same in `uat` and `prod`. Argo CD looks for changes every few minutes.
 
 The image is `zorotonet/goargo` on Docker Hub. The source is `goapp/` in [aks-azure-csi-lab](https://github.com/tspenchev000/aks-azure-csi-lab), where GitHub Actions builds and pushes it for every tag `goargo-v<version>`:
 
@@ -367,10 +367,6 @@ sudo systemctl start k8s-cert-renew.service     # run now
 - [ ] Step 3: on-prem sign-in with Active Directory (Samba) and Keycloak, tested with the internet blocked.
 - [ ] Step 4: Vault on the three AD and Keycloak VMs, with secrets for dev, uat and prod.
 - [ ] Step 5: Argo CD deploys the Go app to `go-dev`, `go-uat` and `go-prod`.
-
-## Authors
-
-This project is a joint effort of Tsvetomir Penchev and Claude, Anthropic's AI model, working together in Claude Code.
 
 ## License
 

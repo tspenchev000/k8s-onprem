@@ -1,4 +1,4 @@
-# Keeps one pod running while a node is drained.
+# With several replicas, draining nodes stops only one pod at a time.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
