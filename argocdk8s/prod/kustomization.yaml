@@ -5,7 +5,7 @@ namespace: go-prod
 resources: [../base]
 images:
   - name: zorotonet/goargo
-    newTag: "0.1.0"
+    newTag: "0.1.3"
 replicas:
   - name: goargo
     count: 3
