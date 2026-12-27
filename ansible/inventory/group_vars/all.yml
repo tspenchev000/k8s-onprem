@@ -128,3 +128,26 @@ envoy_gateway_version: "v1.10.1"
 # Virtual IP for web names in the cluster (*.base_domain). kube-vip holds it on a master.
 gateway_vip: 192.168.9.155
 argocd_host: "argocd.{{ base_domain }}"
+
+# ---------- Step 6: Prometheus and Grafana ----------
+prometheus_version: "3.17.0"
+prometheus_sha256: 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427
+grafana_version: "13.4.1"
+grafana_deb_url: "https://dl.grafana.com/oss/release/grafana_{{ grafana_version }}_amd64.deb"
+grafana_sha256: df7525dc6bb7b971cc2fda58c25b9ad1823daf71954e8c2f2a57f1b2c1529850
+kube_state_metrics_version: "v2.21.0"
+node_exporter_version: "v1.13.1"
+# One name for both: Grafana on 443, Prometheus on prometheus_port.
+grafana_host: "grafana.{{ base_domain }}"
+prometheus_port: 9090
+prometheus_url: "https://{{ grafana_host }}:{{ prometheus_port }}"
+prometheus_scrape_interval: 30s
+# Whichever comes first. The size must leave room on the disk (terraform/monitoring/variables.tf).
+prometheus_retention_time: 30d
+prometheus_retention_size: 25GB
+monitoring_secrets_dir: "~/.k8s-monitoring"
+grafana_admin_password: "{{ lookup('password', monitoring_secrets_dir ~ '/grafana-admin.password length=24 chars=ascii_letters,digits') }}"
+grafana_secret_key: "{{ lookup('password', monitoring_secrets_dir ~ '/grafana-secret-key length=32 chars=ascii_letters,digits') }}"
+# Users of Prometheus: "admin" for people and Grafana, "cluster" for the agent that sends the metrics.
+prometheus_admin_password: "{{ lookup('password', monitoring_secrets_dir ~ '/prometheus-admin.password length=32 chars=ascii_letters,digits') }}"
+prometheus_cluster_password: "{{ lookup('password', monitoring_secrets_dir ~ '/prometheus-cluster.password length=32 chars=ascii_letters,digits') }}"

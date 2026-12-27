@@ -1,9 +1,12 @@
 # Terraform
 terraform/.terraform/
 terraform/ad/.terraform/
+terraform/monitoring/.terraform/
 terraform/*.tfstate
 terraform/ad/*.tfstate
 terraform/ad/*.tfstate.*
+terraform/monitoring/*.tfstate
+terraform/monitoring/*.tfstate.*
 terraform/*.tfstate.*
 terraform/terraform.tfvars
 terraform/.terraform.lock.hcl.bak
@@ -12,6 +15,7 @@ crash.log
 # Generated
 ansible/inventory/hosts.ini
 ansible/inventory/ad-hosts.ini
+ansible/inventory/monitoring-hosts.ini
 ansible/inventory/auth_provider
 kubeconfig/
 

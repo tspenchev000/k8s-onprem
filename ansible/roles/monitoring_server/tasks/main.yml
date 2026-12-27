@@ -1,0 +1,83 @@
+---
+- name: Packages
+  ansible.builtin.apt:
+    name: [curl, ca-certificates, apache2-utils, prometheus-node-exporter]
+    install_recommends: false
+    update_cache: true
+    lock_timeout: 600
+
+# Grafana reaches Prometheus by the name in the certificate, without depending on DNS.
+# cloud-init rewrites /etc/hosts from its template at every boot, so the template gets the same line.
+- name: Is there a cloud-init hosts template?
+  ansible.builtin.stat:
+    path: /etc/cloud/templates/hosts.debian.tmpl
+  register: hosts_template
+
+- name: "{{ grafana_host }} is this server"
+  ansible.builtin.blockinfile:
+    path: "{{ item }}"
+    marker: "# {mark} k8s-onprem monitoring"
+    block: "127.0.0.1 {{ grafana_host }}"
+    unsafe_writes: true
+  loop: "{{ ['/etc/hosts'] + (['/etc/cloud/templates/hosts.debian.tmpl'] if hosts_template.stat.exists else []) }}"
+
+# Only Prometheus on this server reads it.
+- name: node_exporter listens locally
+  ansible.builtin.copy:
+    dest: /etc/default/prometheus-node-exporter
+    content: |
+      ARGS="--web.listen-address=127.0.0.1:9100"
+    mode: "0644"
+  register: node_exporter_args
+
+- name: Start node_exporter
+  ansible.builtin.systemd:
+    name: prometheus-node-exporter
+    state: "{{ 'restarted' if node_exporter_args.changed else 'started' }}"
+    enabled: true
+
+- name: prometheus user
+  ansible.builtin.user:
+    name: prometheus
+    system: true
+    home: /var/lib/prometheus
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Download Grafana {{ grafana_version }}
+  ansible.builtin.get_url:
+    url: "{{ grafana_deb_url }}"
+    dest: "/var/cache/grafana-{{ grafana_version }}.deb"
+    checksum: "sha256:{{ grafana_sha256 }}"
+    mode: "0644"
+
+- name: Install Grafana
+  ansible.builtin.apt:
+    deb: "/var/cache/grafana-{{ grafana_version }}.deb"
+    lock_timeout: 600
+  notify: Restart Grafana
+
+- name: Folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode | default('0750') }}"
+  loop:
+    - { path: /etc/prometheus, group: prometheus }
+    - { path: /etc/prometheus/tls, group: prometheus }
+    - { path: /var/lib/prometheus, group: prometheus, owner: prometheus, mode: "0700" }
+    - { path: /etc/grafana/tls, group: grafana }
+    - { path: /etc/grafana/dashboards, group: grafana }
+
+- name: Certificate
+  ansible.builtin.import_tasks: tls.yml
+
+# Before Prometheus: its restart of changed services would start Grafana without a config,
+# and the first start creates the administrator, with the default password.
+- name: Grafana
+  ansible.builtin.import_tasks: grafana.yml
+
+- name: Prometheus
+  ansible.builtin.import_tasks: prometheus.yml

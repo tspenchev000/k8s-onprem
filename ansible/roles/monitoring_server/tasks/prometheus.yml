@@ -1,0 +1,83 @@
+---
+- name: Download Prometheus {{ prometheus_version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/prometheus/prometheus/releases/download/v{{ prometheus_version }}/prometheus-{{ prometheus_version }}.linux-amd64.tar.gz"
+    dest: "/var/cache/prometheus-{{ prometheus_version }}.tar.gz"
+    checksum: "sha256:{{ prometheus_sha256 }}"
+    mode: "0644"
+
+- name: Unpack Prometheus
+  ansible.builtin.unarchive:
+    src: "/var/cache/prometheus-{{ prometheus_version }}.tar.gz"
+    dest: /opt
+    remote_src: true
+    owner: root
+    group: root
+    creates: "/opt/prometheus-{{ prometheus_version }}.linux-amd64/prometheus"
+
+- name: Current version links
+  ansible.builtin.file:
+    src: "/opt/prometheus-{{ prometheus_version }}.linux-amd64/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+  loop: [prometheus, promtool]
+  notify: Restart Prometheus
+
+- name: Users and HTTPS
+  ansible.builtin.shell:
+    cmd: "{{ lookup('ansible.builtin.file', 'web-config.sh') }}"
+    executable: /bin/bash
+    stdin: |
+      admin {{ prometheus_admin_password }}
+      cluster {{ prometheus_cluster_password }}
+  register: web_config
+  changed_when: "'changed' in web_config.stdout"
+  no_log: true
+  notify: Restart Prometheus
+
+- name: Password for scraping itself
+  ansible.builtin.copy:
+    dest: /etc/prometheus/admin.password
+    content: "{{ prometheus_admin_password }}"
+    owner: root
+    group: prometheus
+    mode: "0640"
+  no_log: true
+
+- name: Prometheus config
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: /etc/prometheus/prometheus.yml
+    owner: root
+    group: prometheus
+    mode: "0640"
+    validate: promtool check config --syntax-only %s
+  notify: Restart Prometheus
+
+- name: systemd unit
+  ansible.builtin.template:
+    src: prometheus.service.j2
+    dest: /etc/systemd/system/prometheus.service
+    mode: "0644"
+  notify: Restart Prometheus
+
+- name: Start Prometheus
+  ansible.builtin.systemd:
+    name: prometheus
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Apply config changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Prometheus answers
+  ansible.builtin.uri:
+    url: "{{ prometheus_url }}/-/ready"
+    url_username: admin
+    url_password: "{{ prometheus_admin_password }}"
+    force_basic_auth: true
+  register: prometheus_ready
+  until: prometheus_ready.status == 200
+  retries: 40
+  delay: 3

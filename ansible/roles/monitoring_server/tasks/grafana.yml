@@ -1,0 +1,66 @@
+---
+- name: Grafana config
+  ansible.builtin.template:
+    src: grafana.ini.j2
+    dest: /etc/grafana/grafana.ini
+    owner: root
+    group: grafana
+    mode: "0640"
+  no_log: true
+  notify: Restart Grafana
+
+- name: Data source and dashboard folder
+  ansible.builtin.template:
+    src: "{{ item }}.yml.j2"
+    dest: "/etc/grafana/provisioning/{{ item }}/k8s-onprem.yml"
+    owner: root
+    group: grafana
+    mode: "0640"
+  no_log: true
+  loop: [datasources, dashboards]
+  notify: Restart Grafana
+
+# Grafana reads changed files by itself.
+- name: Dashboards
+  ansible.builtin.copy:
+    src: dashboards/
+    dest: /etc/grafana/dashboards/
+    owner: root
+    group: grafana
+    mode: "0640"
+
+- name: Drop-in dir
+  ansible.builtin.file:
+    path: /etc/systemd/system/grafana-server.service.d
+    state: directory
+    mode: "0755"
+
+- name: Port 443 without root
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/grafana-server.service.d/port.conf
+    content: |
+      [Service]
+      CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+      AmbientCapabilities=CAP_NET_BIND_SERVICE
+      # In a user namespace of its own, the capability would have no effect.
+      PrivateUsers=false
+    mode: "0644"
+  notify: Restart Grafana
+
+- name: Start Grafana
+  ansible.builtin.systemd:
+    name: grafana-server
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Apply config changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Grafana answers
+  ansible.builtin.uri:
+    url: "https://{{ grafana_host }}/api/health"
+  register: grafana_health
+  until: grafana_health.status == 200
+  retries: 40
+  delay: 3

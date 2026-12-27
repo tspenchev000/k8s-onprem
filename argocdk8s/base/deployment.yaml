@@ -13,6 +13,10 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: goargo
+      annotations:
+        # Read by the Prometheus agent. Versions before 0.1.2 have no metrics and show as down.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
     spec:
       serviceAccountName: goargo
       # The app doesn't use the Kubernetes API.
@@ -42,9 +46,14 @@ spec:
               value: https://vault.zone21.zoroto.net
             - name: VAULT_JWT_FILE
               value: /var/run/secrets/vault/token
+            # Not in the Service, so the metrics aren't public.
+            - name: METRICS_ADDR
+              value: ":9090"
           ports:
             - name: http
               containerPort: 8080
+            - name: metrics
+              containerPort: 9090
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5

@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: {{ prometheus_url }}
+    isDefault: true
+    basicAuth: true
+    basicAuthUser: admin
+    jsonData:
+      httpMethod: POST
+      timeInterval: {{ prometheus_scrape_interval }}
+    secureJsonData:
+      basicAuthPassword: {{ prometheus_admin_password }}

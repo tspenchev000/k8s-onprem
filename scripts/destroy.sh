@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Delete the cluster VMs from Proxmox, or with "ad" only the AD, Keycloak and Vault VMs.
+# Delete the cluster VMs from Proxmox, or with "ad" only the AD, Keycloak and Vault VMs,
+# or with "monitoring" only the Prometheus and Grafana VM.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${PROXMOX_VE_ENDPOINT:?source ~/.proxmox.env first}"
@@ -23,5 +24,11 @@ case "${1:-cluster}" in
       mv ~/.k8s-vault/init.json ~/.k8s-vault/"init.json.destroyed-$(date +%Y%m%d-%H%M%S)"
     fi
     ;;
-  *) echo "Usage: $0 [cluster|ad]" >&2; exit 1 ;;
+  monitoring)
+    echo "This also deletes all recorded metrics, and dashboards made in the browser."
+    var_file=()
+    [[ -f terraform/terraform.tfvars ]] && var_file=(-var-file=../terraform.tfvars)
+    terraform -chdir=terraform/monitoring destroy "${var_file[@]}"
+    ;;
+  *) echo "Usage: $0 [cluster|ad|monitoring]" >&2; exit 1 ;;
 esac

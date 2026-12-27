@@ -1,6 +1,6 @@
 ---
 # Copy a renewed wildcard certificate to all servers that use it. Run it with scripts/deploy.sh cert.
-# kube-apiserver picks the new files up by itself. Samba and Keycloak restart if the files changed;
+# kube-apiserver and Prometheus pick the new files up by themselves. Samba, Keycloak and Grafana restart if the files changed;
 # Vault only reloads, because a restart would seal it.
 - name: Public API certificate
   hosts: masters
@@ -78,6 +78,24 @@
         name: vault
         tasks_from: tls.yml
       when: vault_config.stat.exists
+
+- name: Certificate of Grafana and Prometheus
+  hosts: monitoring
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Is Grafana set up here?
+      ansible.builtin.stat:
+        path: /etc/grafana/tls
+      register: grafana_tls
+    - ansible.builtin.include_role:
+        name: public_cert
+      vars:
+        public_cert_hosts: ["{{ grafana_host }}"]
+    - ansible.builtin.include_role:
+        name: monitoring_server
+        tasks_from: tls.yml
+      when: grafana_tls.stat.exists
 
 - name: Certificate of the web names in the cluster
   hosts: localhost

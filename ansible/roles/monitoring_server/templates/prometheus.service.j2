@@ -1,0 +1,32 @@
+[Unit]
+Description=Prometheus {{ prometheus_version }}
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=prometheus
+Group=prometheus
+ExecStart=/usr/local/bin/prometheus \
+  --config.file=/etc/prometheus/prometheus.yml \
+  --web.config.file=/etc/prometheus/web.yml \
+  --web.listen-address=:{{ prometheus_port }} \
+  --web.external-url={{ prometheus_url }} \
+  --web.enable-remote-write-receiver \
+  --storage.tsdb.path=/var/lib/prometheus \
+  --storage.tsdb.retention.time={{ prometheus_retention_time }} \
+  --storage.tsdb.retention.size={{ prometheus_retention_size }}
+Restart=on-failure
+RestartSec=5
+# Writes its memory to disk first.
+TimeoutStopSec=300
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/prometheus
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target

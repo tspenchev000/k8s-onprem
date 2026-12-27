@@ -1,0 +1,49 @@
+---
+# An agent in the cluster reads all metrics and sends them to Prometheus on its VM, which can't reach the pods.
+- name: kube-state-metrics (state of deployments, pods and nodes)
+  ansible.builtin.command: >-
+    kubectl apply --server-side --force-conflicts
+    {% for f in ['service-account', 'cluster-role', 'cluster-role-binding', 'service', 'deployment'] %}
+    -f https://raw.githubusercontent.com/kubernetes/kube-state-metrics/{{ kube_state_metrics_version }}/examples/standard/{{ f }}.yaml
+    {% endfor %}
+  register: ksm_apply
+  until: ksm_apply.rc == 0
+  retries: 3
+  delay: 10
+  changed_when: true
+
+- name: Namespace and password
+  ansible.builtin.command:
+    cmd: kubectl apply --server-side --force-conflicts -f -
+    stdin: |
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: monitoring
+      ---
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: prometheus-remote-write
+        namespace: monitoring
+      stringData:
+        password: "{{ prometheus_cluster_password }}"
+  no_log: true
+  changed_when: false
+
+- name: Agent and node_exporter
+  ansible.builtin.command:
+    cmd: kubectl apply -f -
+    stdin: "{{ lookup('template', 'agent.yaml.j2') }}"
+  vars:
+    agent_config: "{{ lookup('template', 'agent-config.yml.j2') }}"
+  register: agent_apply
+  changed_when: "'created' in agent_apply.stdout or 'configured' in agent_apply.stdout"
+
+- name: They run
+  ansible.builtin.command: "kubectl -n {{ item }} --timeout=300s"
+  loop:
+    - kube-system rollout status deployment/kube-state-metrics
+    - monitoring rollout status deployment/prometheus-agent
+    - monitoring rollout status daemonset/node-exporter
+  changed_when: false

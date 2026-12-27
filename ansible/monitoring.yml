@@ -1,0 +1,65 @@
+---
+# Prometheus and Grafana on their own VM, and what collects the metrics in the cluster.
+# Run it with scripts/deploy.sh monitoring.
+- name: Passwords folder and certificate on the automation host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Secrets dir
+      ansible.builtin.file:
+        path: "{{ monitoring_secrets_dir | expanduser }}"
+        state: directory
+        mode: "0700"
+    - ansible.builtin.include_role:
+        name: public_cert
+      vars:
+        public_cert_hosts: ["{{ grafana_host }}"]
+
+- name: Prometheus and Grafana
+  hosts: monitoring
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 600
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+      failed_when: false
+    - ansible.builtin.include_role:
+        name: monitoring_server
+
+- name: Collect metrics in the cluster
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  environment:
+    KUBECONFIG: "{{ local_kubeconfig }}"
+  tasks:
+    - ansible.builtin.include_role:
+        name: cluster_metrics
+
+- name: The metrics arrive
+  hosts: monitoring
+  gather_facts: false
+  tasks:
+    - name: Prometheus has fresh data from every node
+      ansible.builtin.uri:
+        url: "{{ prometheus_url }}/api/v1/query"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          query: "count by (job) (up{job=~'kubelet|node-exporter'} == 1)"
+        url_username: admin
+        url_password: "{{ prometheus_admin_password }}"
+        force_basic_auth: true
+      register: nodes_up
+      until: >-
+        nodes_up.status == 200 and
+        (nodes_up.json.data.result | map(attribute='value') | map(attribute=1) | map('int') | list)
+        == [groups['k8s'] | length] * 2
+      retries: 30
+      delay: 5

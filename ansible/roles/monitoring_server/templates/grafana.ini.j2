@@ -1,0 +1,21 @@
+# Managed by Ansible (k8s-onprem).
+[server]
+protocol = https
+http_port = 443
+domain = {{ grafana_host }}
+root_url = https://{{ grafana_host }}/
+cert_file = /etc/grafana/tls/tls.crt
+cert_key = /etc/grafana/tls/tls.key
+
+[security]
+# Used only at the first start. Change it later in the web console.
+admin_password = {{ grafana_admin_password }}
+# Encrypts the passwords of data sources in Grafana's database.
+secret_key = {{ grafana_secret_key }}
+cookie_secure = true
+
+[users]
+allow_sign_up = false
+
+[analytics]
+reporting_enabled = false

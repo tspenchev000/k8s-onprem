@@ -1,0 +1,108 @@
+global:
+  scrape_interval: {{ prometheus_scrape_interval }}
+  external_labels:
+    cluster: {{ cluster_name }}
+
+remote_write:
+  # By address, so it doesn't depend on DNS. The certificate is checked against the name.
+  - url: https://{{ hostvars[groups['monitoring'][0]].ansible_host }}:{{ prometheus_port }}/api/v1/write
+    tls_config:
+      server_name: {{ grafana_host }}
+    basic_auth:
+      username: cluster
+      password_file: /etc/prometheus-secret/password
+
+scrape_configs:
+  - job_name: apiserver
+    scheme: https
+    authorization: &token
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    tls_config:
+      ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+      server_name: kubernetes.default.svc
+    kubernetes_sd_configs:
+      - role: endpointslice
+        namespaces: { names: [default] }
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_service_name, __meta_kubernetes_endpointslice_port_name]
+        regex: kubernetes;https
+        action: keep
+    metric_relabel_configs:
+      # Thousands of series that no dashboard here uses.
+      - source_labels: [__name__]
+        regex: (apiserver_request_(sli_duration|body_size)|apiserver_response_sizes|apiserver_watch_(events|list_duration|cache)|apiserver_storage_list_duration|informer_processing_latency|etcd_request_duration|workqueue_(queue|work)_duration|apiserver_admission_.*|apiserver_flowcontrol_.*).*_bucket
+        action: drop
+
+  # The kubelets have self-signed certificates, so those can't be checked.
+  - job_name: kubelet
+    scheme: https
+    authorization: *token
+    tls_config: { insecure_skip_verify: true }
+    kubernetes_sd_configs: [{ role: node }]
+    relabel_configs: &node
+      - source_labels: [__meta_kubernetes_node_name]
+        target_label: node
+
+  # CPU, memory and network of every container.
+  - job_name: cadvisor
+    scheme: https
+    metrics_path: /metrics/cadvisor
+    authorization: *token
+    tls_config: { insecure_skip_verify: true }
+    kubernetes_sd_configs: [{ role: node }]
+    relabel_configs: *node
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: container_(tasks_state|memory_failures_total|blkio_device_usage_total|file_descriptors|sockets|threads_max|ulimits_soft|network_tcp.*|network_udp.*|pressure_.*)
+        action: drop
+
+  - job_name: kube-state-metrics
+    # Its labels name the object, not kube-state-metrics itself.
+    honor_labels: true
+    static_configs:
+      - targets: [kube-state-metrics.kube-system.svc:8080]
+
+  - job_name: node-exporter
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: { names: [monitoring] }
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        regex: node-exporter
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_node_name]
+        target_label: node
+
+  - job_name: coredns
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: { names: [kube-system] }
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_k8s_app, __meta_kubernetes_pod_container_port_name]
+        regex: kube-dns;metrics
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+
+  # Every pod with the annotation prometheus.io/scrape: "true": the Go app, Envoy and the agent itself.
+  # prometheus.io/port is required, prometheus.io/path is optional.
+  - job_name: pods
+    kubernetes_sd_configs: [{ role: pod }]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape, __meta_kubernetes_pod_phase]
+        regex: "true;Running"
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        regex: (.+);(\d+)
+        replacement: $1:$2
+        target_label: __address__
+        action: replace
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+        regex: (.+)
+        target_label: __metrics_path__
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        target_label: app
