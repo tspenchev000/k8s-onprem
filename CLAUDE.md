@@ -16,8 +16,8 @@ HA Kubernetes on Proxmox (Terraform + Ansible), with sign-in through Entra ID or
 | 4. Vault on the same three VMs (`deploy.sh vault`) | Tested in local containers only: loss of the active node, `unseal`, `cert`, access per environment |
 | 5. Envoy Gateway, Argo CD, Go app in dev, uat, prod (`deploy.sh argocd`) | Tested in local containers only, with a local Git server instead of GitHub |
 | 6. Prometheus and Grafana on `monitor-01` (`deploy.sh monitoring`) | Tested in local containers only (kind cluster, fake CA): new install, second run, certificate change, Prometheus away for 45 s |
-| Go app metrics (`goapp/metrics.go` in the other repo) | Written and tested locally. Needs the tag `goargo-v0.1.2`, then `newTag` in `dev` |
-| Image `zorotonet/goargo` from GitHub Actions | Works: `goargo-v0.1.1` published (2026-12-26). `dev` is set to 0.1.1, `uat` and `prod` to 0.1.0 |
+| Go app metrics (`goapp/metrics.go` in the other repo) | In 0.1.2, tested locally. `uat` and `prod` show as down in Grafana until they get it |
+| Image `zorotonet/goargo` from GitHub Actions | Works: `goargo-v0.1.2` published (2026-12-27). `dev` is set to 0.1.2, `uat` and `prod` to 0.1.0 |
 
 Next: the owner creates the DNS records, builds the cluster with the new domain, then runs `deploy.sh ad`, `vault`, `argocd` and `monitoring`. Ask how that went, then update this table and the README roadmap.
 
