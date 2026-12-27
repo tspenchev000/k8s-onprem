@@ -13,3 +13,8 @@ datasources:
       timeInterval: {{ prometheus_scrape_interval }}
     secureJsonData:
       basicAuthPassword: {{ prometheus_admin_password }}
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://127.0.0.1:3200

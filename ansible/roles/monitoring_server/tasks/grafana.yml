@@ -53,14 +53,3 @@
     state: started
     enabled: true
     daemon_reload: true
-
-- name: Apply config changes now
-  ansible.builtin.meta: flush_handlers
-
-- name: Grafana answers
-  ansible.builtin.uri:
-    url: "https://{{ grafana_host }}/api/health"
-  register: grafana_health
-  until: grafana_health.status == 200
-  retries: 40
-  delay: 3

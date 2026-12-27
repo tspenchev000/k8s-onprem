@@ -15,11 +15,13 @@ HA Kubernetes on Proxmox (Terraform + Ansible), with sign-in through Entra ID or
 | Move to `zone21.zoroto.net` with one wildcard certificate | AD tested in containers with a fake CA. Entra: settings and syntax checked only |
 | 4. Vault on the same three VMs (`deploy.sh vault`) | Tested in local containers only: loss of the active node, `unseal`, `cert`, access per environment |
 | 5. Envoy Gateway, Argo CD, Go app in dev, uat, prod (`deploy.sh argocd`) | Tested in local containers only, with a local Git server instead of GitHub |
-| 6. Prometheus and Grafana on `monitor-01` (`deploy.sh monitoring`) | Tested in local containers only (kind cluster, fake CA): new install, second run, certificate change, Prometheus away for 45 s |
-| Go app metrics (`goapp/metrics.go` in the other repo) | In 0.1.2, tested locally. `uat` and `prod` show as down in Grafana until they get it |
+| 6. Prometheus, Tempo and Grafana on `monitor-01` (`deploy.sh monitoring`) | Tested in local containers only (kind cluster, fake CA): new install, second run, certificate change, Prometheus or Tempo away for a short time |
+| Go app metrics (0.1.2) and OpenTelemetry traces (0.1.3), `metrics.go` and `tracing.go` in the other repo | Tested locally. `uat` and `prod` show as down in Grafana until they get at least 0.1.2 |
 | Image `zorotonet/goargo` from GitHub Actions | Works: `goargo-v0.1.2` published (2026-12-27). `dev` is set to 0.1.2, `uat` and `prod` to 0.1.0 |
 
-Next: the owner creates the DNS records, builds the cluster with the new domain, then runs `deploy.sh ad`, `vault`, `argocd` and `monitoring`. Ask how that went, then update this table and the README roadmap.
+Next: the owner makes a clean install of everything on 2026-12-28, following "Clean install of everything" in the README. Ask how that went, then update this table and the README roadmap. To check there, because containers couldn't show it: the "Disk used" panels in Grafana, and a successful Vault read in a trace of `/secrets`.
+
+Open: goargo 0.1.3 (traces) isn't published yet. Push the tag `goargo-v0.1.3` in the other repo, then set `newTag` in `dev`, later in `uat` and `prod`.
 
 ## Layout and flow
 
@@ -41,8 +43,9 @@ Next: the owner creates the DNS records, builds the cluster with the new domain,
 * AD, Keycloak and Vault share three VMs, as the owner decided (2026-12-26), and use different ports, without a reverse proxy: Vault 443, Keycloak 8443. Vault runs on all three, Keycloak on two, AD on one.
 * Keycloak's PostgreSQL is run by Patroni on both Keycloak nodes, with etcd on all three VMs. These use an internal CA in `~/.k8s-ad/pki`, because the public certificate isn't valid for clients and IP addresses.
 * Addresses: .150 Vault VIP, .151 to .153 the VMs, .154 Keycloak VIP, .155 gateway VIP, .156 `monitor-01`.
-* Prometheus and Grafana are on their own VM: the history survives a rebuild of the cluster, which has no storage class, and the workers have only 4 GB. An agent in the cluster scrapes and pushes (remote write), because pod addresses can't be reached from outside. One name serves both: Grafana on 443, Prometheus on 9090.
-* The app's metrics use OpenTelemetry's names (`http_server_request_duration_seconds`), so the dashboard survives the planned move to OpenTelemetry.
+* Prometheus and Grafana are on their own VM: the history survives a rebuild of the cluster, which has no storage class, and the workers have only 4 GB. An agent in the cluster scrapes and pushes (remote write), because pod addresses can't be reached from outside. One name serves both: Grafana on 443, Prometheus on 9090, Tempo's receiver on 4318.
+* Traces go from the app to an OpenTelemetry Collector in the cluster and from there to Tempo, so apps need no credential. Tempo has no passwords: writing needs the collector's client certificate, and queries are possible only from the VM itself (Grafana).
+* The app's metrics use OpenTelemetry's names (`http_server_request_duration_seconds`), so they can move to its SDK, which now makes the traces, without a new dashboard.
 * goapp signs in to Vault with its projected service account token (JWT auth, checked with `sa.pub`). Vault has no credential for the cluster, and the app has none for Vault. Vault role, namespace and secret all come from the environment name.
 * The Vault root token is revoked after the first run. Later runs sign in as `admin`, with `~/.k8s-vault/admin.password`.
 * The Go app runs with one replica, and with three in `prod`. A new image goes to `dev` first, then `uat` and `prod`, each with its own commit.
@@ -56,7 +59,7 @@ Next: the owner creates the DNS records, builds the cluster with the new domain,
 * `~/.k8s-vault/init.json` holds the only unseal keys. `vault.yml` stops if the file and the running cluster don't belong together.
 * etcd on the three VMs is created with `initial-cluster-state: new`. A VM that was rebuilt empty can't join again by itself: remove and add its member with `etcdctl` first.
 * `kubeadm init phase control-plane apiserver` restarts the API server, so playbooks that use it run with `serial: 1`.
-* Grafana creates its administrator at the first start, so nothing may start it before `grafana.ini` is in place. That is why its tasks come before those of Prometheus.
+* Grafana creates its administrator at the first start, so nothing may start it before `grafana.ini` is in place. That is why the role `monitoring_server` flushes its handlers only once, after everything is configured.
 * The dashboards are provisioned from JSON files in the repo; Grafana doesn't let anyone save over them.
 
 ## Conventions
@@ -66,6 +69,7 @@ Next: the owner creates the DNS records, builds the cluster with the new domain,
 * AD changes can be tested without Proxmox: systemd containers for the DC and Keycloak, a `kindest/node` container as a master, Ansible's docker connection, and a fake CA in every trust store. Vault and Argo CD can be tested the same way. What to watch for:
   * Pass the virtual IPs of the test network with `-e` (`group_vars` wins over the inventory), and `-e auth_provider=ad` as `deploy.sh ad` does.
   * The fake CA needs the key usage extension, and its certificates an authority key identifier.
-  * The Prometheus agent's image doesn't know the fake CA: add `ca_file` to its `remote_write`.
+  * The images of the Prometheus agent and the OpenTelemetry Collector don't know the fake CA: add a `ca_file` to both configs.
+  * The PC may reach the real servers: `vault.zone21.zoroto.net` resolved to the owner's Vault in a test (2026-12-27). Give test pods another `VAULT_ADDR`.
   * Pods must resolve `vault.zone21.zoroto.net`: add it to CoreDNS.
 * Work goes directly to `main`. Commit and push only when asked.

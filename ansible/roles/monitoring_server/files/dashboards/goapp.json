@@ -709,12 +709,225 @@
   {
    "id": 10,
    "type": "row",
-   "title": "Resources",
+   "title": "Traces",
    "collapsed": false,
    "panels": [],
    "gridPos": {
     "x": 0,
     "y": 22,
+    "w": 24,
+    "h": 1
+   }
+  },
+  {
+   "type": "table",
+   "title": "Latest requests",
+   "description": "Click a trace ID to see where the time went. The app writes the same ID to its log when Vault fails.",
+   "datasource": {
+    "type": "tempo",
+    "uid": "tempo"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "tempo",
+      "uid": "tempo"
+     },
+     "queryType": "traceql",
+     "query": "{resource.service.name=\"goargo\" && resource.k8s.namespace.name=~\"${env:pipe}\" && kind=server} with (most_recent=true)",
+     "tableType": "traces",
+     "limit": 20,
+     "spss": 3
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "None"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Trace ID"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 130
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Start time"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 170
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Service"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 75
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Name"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 150
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Duration"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 95
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true
+   },
+   "id": 11,
+   "gridPos": {
+    "x": 0,
+    "y": 23,
+    "w": 12,
+    "h": 9
+   }
+  },
+  {
+   "type": "table",
+   "title": "Failed requests",
+   "description": "Requests with a server error in the selected time.",
+   "datasource": {
+    "type": "tempo",
+    "uid": "tempo"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "tempo",
+      "uid": "tempo"
+     },
+     "queryType": "traceql",
+     "query": "{resource.service.name=\"goargo\" && resource.k8s.namespace.name=~\"${env:pipe}\" && kind=server && status=error} with (most_recent=true)",
+     "tableType": "traces",
+     "limit": 20,
+     "spss": 3
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "None"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Trace ID"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 130
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Start time"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 170
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Service"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 75
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Name"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 150
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Duration"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 95
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true
+   },
+   "id": 12,
+   "gridPos": {
+    "x": 12,
+    "y": 23,
+    "w": 12,
+    "h": 9
+   }
+  },
+  {
+   "id": 13,
+   "type": "row",
+   "title": "Resources",
+   "collapsed": false,
+   "panels": [],
+   "gridPos": {
+    "x": 0,
+    "y": 32,
     "w": 24,
     "h": 1
    }
@@ -813,10 +1026,10 @@
      "sort": "desc"
     }
    },
-   "id": 11,
+   "id": 14,
    "gridPos": {
     "x": 0,
-    "y": 23,
+    "y": 33,
     "w": 8,
     "h": 8
    }
@@ -916,10 +1129,10 @@
      "sort": "desc"
     }
    },
-   "id": 12,
+   "id": 15,
    "gridPos": {
     "x": 8,
-    "y": 23,
+    "y": 33,
     "w": 8,
     "h": 8
    }
@@ -1008,10 +1221,10 @@
      }
     ]
    },
-   "id": 13,
+   "id": 16,
    "gridPos": {
     "x": 16,
-    "y": 23,
+    "y": 33,
     "w": 8,
     "h": 8
    }

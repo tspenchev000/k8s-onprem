@@ -36,13 +36,16 @@
     state: "{{ 'restarted' if node_exporter_args.changed else 'started' }}"
     enabled: true
 
-- name: prometheus user
+- name: Users of the services
   ansible.builtin.user:
-    name: prometheus
+    name: "{{ item.name }}"
     system: true
-    home: /var/lib/prometheus
+    home: "{{ item.home }}"
     create_home: false
     shell: /usr/sbin/nologin
+  loop:
+    - { name: prometheus, home: /var/lib/prometheus }
+    - { name: tempo, home: /var/tempo }
 
 - name: Download Grafana {{ grafana_version }}
   ansible.builtin.get_url:
@@ -68,16 +71,53 @@
     - { path: /etc/prometheus, group: prometheus }
     - { path: /etc/prometheus/tls, group: prometheus }
     - { path: /var/lib/prometheus, group: prometheus, owner: prometheus, mode: "0700" }
+    - { path: /etc/tempo, group: tempo }
+    - { path: /etc/tempo/tls, group: tempo }
+    - { path: /var/tempo, group: tempo, owner: tempo, mode: "0700" }
     - { path: /etc/grafana/tls, group: grafana }
     - { path: /etc/grafana/dashboards, group: grafana }
 
 - name: Certificate
   ansible.builtin.import_tasks: tls.yml
 
-# Before Prometheus: its restart of changed services would start Grafana without a config,
-# and the first start creates the administrator, with the default password.
 - name: Grafana
   ansible.builtin.import_tasks: grafana.yml
 
 - name: Prometheus
   ansible.builtin.import_tasks: prometheus.yml
+
+- name: Tempo
+  ansible.builtin.import_tasks: tempo.yml
+
+# Only here, when all three are configured: a restart also starts a service, and the first start of
+# Grafana creates the administrator, without its config with the default password.
+- name: Apply config changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Grafana answers
+  ansible.builtin.uri:
+    url: "https://{{ grafana_host }}/api/health"
+  register: grafana_health
+  until: grafana_health.status == 200
+  retries: 40
+  delay: 3
+
+- name: Prometheus answers
+  ansible.builtin.uri:
+    url: "{{ prometheus_url }}/-/ready"
+    url_username: admin
+    url_password: "{{ prometheus_admin_password }}"
+    force_basic_auth: true
+  register: prometheus_ready
+  until: prometheus_ready.status == 200
+  retries: 40
+  delay: 3
+
+# It is ready about 15 seconds after the start.
+- name: Tempo answers
+  ansible.builtin.uri:
+    url: http://127.0.0.1:3200/ready
+  register: tempo_ready
+  until: tempo_ready.status == 200
+  retries: 40
+  delay: 3

@@ -129,12 +129,15 @@ envoy_gateway_version: "v1.10.1"
 gateway_vip: 192.168.9.155
 argocd_host: "argocd.{{ base_domain }}"
 
-# ---------- Step 6: Prometheus and Grafana ----------
+# ---------- Step 6: Prometheus, Tempo and Grafana ----------
 prometheus_version: "3.17.0"
 prometheus_sha256: 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427
 grafana_version: "13.4.1"
 grafana_deb_url: "https://dl.grafana.com/oss/release/grafana_{{ grafana_version }}_amd64.deb"
 grafana_sha256: df7525dc6bb7b971cc2fda58c25b9ad1823daf71954e8c2f2a57f1b2c1529850
+tempo_version: "3.1.2"
+tempo_sha256: 93a1ee385673eb9b9bfc1a02c7ca63493364b68f17418fb428a701f43b504b2b
+otel_collector_version: "0.167.0"
 kube_state_metrics_version: "v2.21.0"
 node_exporter_version: "v1.13.1"
 # One name for both: Grafana on 443, Prometheus on prometheus_port.
@@ -145,6 +148,9 @@ prometheus_scrape_interval: 30s
 # Whichever comes first. The size must leave room on the disk (terraform/monitoring/variables.tf).
 prometheus_retention_time: 30d
 prometheus_retention_size: 25GB
+# Where the collector in the cluster sends traces. They have no size limit, only this age.
+tempo_port: 4318
+tempo_retention: 168h
 monitoring_secrets_dir: "~/.k8s-monitoring"
 grafana_admin_password: "{{ lookup('password', monitoring_secrets_dir ~ '/grafana-admin.password length=24 chars=ascii_letters,digits') }}"
 grafana_secret_key: "{{ lookup('password', monitoring_secrets_dir ~ '/grafana-secret-key length=32 chars=ascii_letters,digits') }}"

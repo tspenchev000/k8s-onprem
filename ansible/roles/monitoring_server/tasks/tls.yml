@@ -1,5 +1,5 @@
 ---
-# Prometheus reads the files again for every connection. Grafana needs a restart.
+# Prometheus reads the files again for every connection. Grafana and Tempo need a restart.
 - name: Certificate for Prometheus
   ansible.builtin.copy:
     src: "{{ item.src | expanduser }}"
@@ -11,6 +11,17 @@
   loop: &files
     - { src: "{{ public_tls_cert }}", dest: tls.crt }
     - { src: "{{ public_tls_key }}", dest: tls.key }
+
+- name: Certificate for Tempo
+  ansible.builtin.copy:
+    src: "{{ item.src | expanduser }}"
+    dest: "/etc/tempo/tls/{{ item.dest }}"
+    owner: root
+    group: tempo
+    mode: "0640"
+  diff: false
+  loop: *files
+  notify: Restart Tempo
 
 - name: Certificate for Grafana
   ansible.builtin.copy:

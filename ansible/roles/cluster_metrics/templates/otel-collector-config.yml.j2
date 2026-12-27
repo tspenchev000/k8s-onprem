@@ -1,0 +1,47 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Refuse data before the pod runs out of memory.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+
+exporters:
+  otlp_http:
+    # By address, so it doesn't depend on DNS. The certificate is checked against the name.
+    endpoint: https://{{ hostvars[groups['monitoring'][0]].ansible_host }}:{{ tempo_port }}
+    tls:
+      server_name_override: {{ grafana_host }}
+      cert_file: /etc/otel-client/tls.crt
+      key_file: /etc/otel-client/tls.key
+    sending_queue:
+      batch:
+        flush_timeout: 1s
+    # Tempo may be away for this long.
+    retry_on_failure:
+      max_elapsed_time: 30m
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http]

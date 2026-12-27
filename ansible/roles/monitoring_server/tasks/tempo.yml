@@ -1,0 +1,61 @@
+---
+- name: Download Tempo {{ tempo_version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/grafana/tempo/releases/download/v{{ tempo_version }}/tempo_{{ tempo_version }}_linux_amd64.tar.gz"
+    dest: "/var/cache/tempo-{{ tempo_version }}.tar.gz"
+    checksum: "sha256:{{ tempo_sha256 }}"
+    mode: "0644"
+
+- name: Version dir
+  ansible.builtin.file:
+    path: "/opt/tempo-{{ tempo_version }}"
+    state: directory
+    mode: "0755"
+
+- name: Unpack Tempo
+  ansible.builtin.unarchive:
+    src: "/var/cache/tempo-{{ tempo_version }}.tar.gz"
+    dest: "/opt/tempo-{{ tempo_version }}"
+    remote_src: true
+    owner: root
+    group: root
+    creates: "/opt/tempo-{{ tempo_version }}/tempo"
+
+- name: Current version link
+  ansible.builtin.file:
+    src: "/opt/tempo-{{ tempo_version }}/tempo"
+    dest: /usr/local/bin/tempo
+    state: link
+  notify: Restart Tempo
+
+- name: Certificate of the collector in the cluster
+  ansible.builtin.copy:
+    src: "{{ monitoring_secrets_dir | expanduser }}/otel-client.crt"
+    dest: /etc/tempo/tls/otel-client.crt
+    owner: root
+    group: tempo
+    mode: "0640"
+  notify: Restart Tempo
+
+- name: Tempo config
+  ansible.builtin.template:
+    src: tempo.yml.j2
+    dest: /etc/tempo/tempo.yml
+    owner: root
+    group: tempo
+    mode: "0640"
+  notify: Restart Tempo
+
+- name: systemd unit
+  ansible.builtin.template:
+    src: tempo.service.j2
+    dest: /etc/systemd/system/tempo.service
+    mode: "0644"
+  notify: Restart Tempo
+
+- name: Start Tempo
+  ansible.builtin.systemd:
+    name: tempo
+    state: started
+    enabled: true
+    daemon_reload: true

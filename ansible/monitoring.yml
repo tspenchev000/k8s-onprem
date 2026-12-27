@@ -1,5 +1,5 @@
 ---
-# Prometheus and Grafana on their own VM, and what collects the metrics in the cluster.
+# Prometheus, Tempo and Grafana on their own VM, and what collects metrics and traces in the cluster.
 # Run it with scripts/deploy.sh monitoring.
 - name: Passwords folder and certificate on the automation host
   hosts: localhost
@@ -11,12 +11,17 @@
         path: "{{ monitoring_secrets_dir | expanduser }}"
         state: directory
         mode: "0700"
+    - name: Certificate with which the cluster sends traces
+      ansible.builtin.script:
+        cmd: roles/monitoring_server/files/otel-client-cert.sh {{ monitoring_secrets_dir | expanduser }}
+      register: otel_client_cert
+      changed_when: "'created' in otel_client_cert.stdout"
     - ansible.builtin.include_role:
         name: public_cert
       vars:
         public_cert_hosts: ["{{ grafana_host }}"]
 
-- name: Prometheus and Grafana
+- name: Prometheus, Tempo and Grafana
   hosts: monitoring
   become: true
   gather_facts: false
@@ -32,7 +37,7 @@
     - ansible.builtin.include_role:
         name: monitoring_server
 
-- name: Collect metrics in the cluster
+- name: Collect metrics and traces in the cluster
   hosts: localhost
   connection: local
   gather_facts: false
@@ -42,7 +47,35 @@
     - ansible.builtin.include_role:
         name: cluster_metrics
 
-- name: The metrics arrive
+    # A small trace of its own, the way an app sends it.
+    - name: ID of the test trace
+      ansible.builtin.set_fact:
+        test_trace_id: "{{ (now().isoformat() | hash('sha256'))[:32] }}"
+    - name: Send a test trace
+      ansible.builtin.shell:
+        cmd: "{{ lookup('ansible.builtin.file', 'roles/cluster_metrics/files/send-trace.sh') }}"
+        executable: /bin/bash
+        stdin: "{{ test_trace | to_json }}"
+      vars:
+        test_trace:
+          resourceSpans:
+            - resource:
+                attributes: [{ key: service.name, value: { stringValue: deploy-check } }]
+              scopeSpans:
+                - spans:
+                    - traceId: "{{ test_trace_id }}"
+                      spanId: "{{ test_trace_id[:16] }}"
+                      name: deploy.sh monitoring
+                      kind: 1
+                      startTimeUnixNano: "{{ now().strftime('%s') }}000000000"
+                      endTimeUnixNano: "{{ now().strftime('%s') }}001000000"
+      register: test_trace_sent
+      until: test_trace_sent.rc == 0
+      retries: 3
+      delay: 3
+      changed_when: false
+
+- name: Metrics and traces arrive
   hosts: monitoring
   gather_facts: false
   tasks:
@@ -63,3 +96,12 @@
         == [groups['k8s'] | length] * 2
       retries: 30
       delay: 5
+
+    - name: Tempo has the test trace
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:3200/api/v2/traces/{{ hostvars['localhost'].test_trace_id }}"
+        return_content: true
+      register: trace_found
+      until: trace_found.status == 200 and 'deploy-check' in trace_found.content
+      retries: 20
+      delay: 3

@@ -5,6 +5,12 @@
     state: restarted
     daemon_reload: true
 
+- name: Restart Tempo
+  ansible.builtin.systemd:
+    name: tempo
+    state: restarted
+    daemon_reload: true
+
 - name: Restart Grafana
   ansible.builtin.systemd:
     name: grafana-server

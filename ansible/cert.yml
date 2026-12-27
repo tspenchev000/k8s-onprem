@@ -1,6 +1,6 @@
 ---
 # Copy a renewed wildcard certificate to all servers that use it. Run it with scripts/deploy.sh cert.
-# kube-apiserver and Prometheus pick the new files up by themselves. Samba, Keycloak and Grafana restart if the files changed;
+# kube-apiserver and Prometheus pick the new files up by themselves. Samba, Keycloak, Grafana and Tempo restart if the files changed;
 # Vault only reloads, because a restart would seal it.
 - name: Public API certificate
   hosts: masters

@@ -40,10 +40,31 @@
   register: agent_apply
   changed_when: "'created' in agent_apply.stdout or 'configured' in agent_apply.stdout"
 
+# Contains the key, so it doesn't go through a template that could be printed.
+- name: Certificate with which the collector signs in to Tempo
+  ansible.builtin.shell: |
+    set -eu
+    cd "$DIR"
+    kubectl create secret tls otel-client -n monitoring --cert=otel-client.crt --key=otel-client.key --dry-run=client -o yaml \
+      | kubectl apply --server-side --force-conflicts -f -
+  environment:
+    DIR: "{{ monitoring_secrets_dir | expanduser }}"
+  changed_when: false
+
+- name: OpenTelemetry Collector
+  ansible.builtin.command:
+    cmd: kubectl apply -f -
+    stdin: "{{ lookup('template', 'otel-collector.yaml.j2') }}"
+  vars:
+    collector_config: "{{ lookup('template', 'otel-collector-config.yml.j2') }}"
+  register: collector_apply
+  changed_when: "'created' in collector_apply.stdout or 'configured' in collector_apply.stdout"
+
 - name: They run
   ansible.builtin.command: "kubectl -n {{ item }} --timeout=300s"
   loop:
     - kube-system rollout status deployment/kube-state-metrics
     - monitoring rollout status deployment/prometheus-agent
     - monitoring rollout status daemonset/node-exporter
+    - monitoring rollout status deployment/otel-collector
   changed_when: false

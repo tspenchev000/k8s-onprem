@@ -67,17 +67,3 @@
     state: started
     enabled: true
     daemon_reload: true
-
-- name: Apply config changes now
-  ansible.builtin.meta: flush_handlers
-
-- name: Prometheus answers
-  ansible.builtin.uri:
-    url: "{{ prometheus_url }}/-/ready"
-    url_username: admin
-    url_password: "{{ prometheus_admin_password }}"
-    force_basic_auth: true
-  register: prometheus_ready
-  until: prometheus_ready.status == 200
-  retries: 40
-  delay: 3

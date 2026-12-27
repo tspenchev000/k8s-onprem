@@ -4,7 +4,7 @@ A highly available Kubernetes cluster on Proxmox: **3 control-plane and 3 worker
 Step 2 adds sign-in through Microsoft Entra ID (OIDC) and namespace RBAC.
 Step 3 is the fully on-prem alternative: sign-in through Active Directory and Keycloak, with no internet needed.
 Step 4 adds HashiCorp Vault, and step 5 Argo CD, which deploys a Go app to dev, uat and prod.
-Step 6 adds Prometheus and Grafana, which monitor the cluster and the Go app.
+Step 6 adds Prometheus, Tempo and Grafana: metrics of the cluster and the Go app, and traces of the app's requests (OpenTelemetry).
 
 ## Architecture
 
@@ -71,6 +71,45 @@ Then turn on one sign-in method: [Entra ID](#entra-id-sign-in-step-2) or [AD and
 `deploy.sh k8s` can be re-run safely: nodes that are already initialised or joined are skipped.
 To tear everything down, run `bash scripts/destroy.sh monitoring` and `bash scripts/destroy.sh ad` (if you have those VMs), then `bash scripts/destroy.sh`.
 
+## Clean install of everything
+
+All steps in order, with AD sign-in. Before you start:
+
+* The changes you want are on `main` on GitHub: the Ubuntu host pulls them, and Argo CD deploys the app from there.
+* The [DNS names and the wildcard certificate](#domain-and-certificate) are in place.
+* You have copied what you still need: Vault's secrets and accounts you created in AD by hand are deleted with their VMs.
+
+```bash
+cd k8s-onprem && git pull
+source ~/.proxmox.env
+
+# 1. Remove the old installation. Skip the lines for VMs that don't exist.
+bash scripts/destroy.sh monitoring      # skip it as well to keep the recorded metrics
+bash scripts/destroy.sh ad              # AD, Keycloak and Vault
+bash scripts/destroy.sh                 # the cluster
+
+# 2. Build it again. Wait for each step to end without errors.
+bash scripts/deploy.sh infra
+AUTH_PROVIDER=none bash scripts/deploy.sh k8s
+bash scripts/deploy.sh ad
+bash scripts/deploy.sh vault
+bash scripts/deploy.sh argocd
+bash scripts/deploy.sh monitoring
+
+# 3. Check
+export KUBECONFIG=$PWD/kubeconfig/admin.conf
+kubectl get nodes                       # 6 nodes, Ready
+bash scripts/test-ad.sh                 # sign-in of the test users
+kubectl -n argocd get applications      # go-dev, go-uat, go-prod: Synced, Healthy
+kubectl -n monitoring get pods          # all Running
+```
+
+Then open `/secrets` on https://go-dev.zone21.zoroto.net: it shows the values from Vault. A minute later the request is in the dashboard *Go app* at https://grafana.zone21.zoroto.net, under *Traces*.
+
+* Copy the new `~/.k8s-vault/` to a safe place: it has new unseal keys.
+* The passwords in `~/.k8s-ad/` and `~/.k8s-monitoring/` are used again. Vault's `admin` keeps its password too. Argo CD gets a new one.
+* The VMs have new SSH keys. If `ssh` warns about that, run `ssh-keygen -R` with the address.
+
 ## Domain and certificate
 
 Everything uses `zone21.zoroto.net` (`base_domain` in `ansible/inventory/group_vars/all.yml`) and one publicly trusted wildcard certificate for `*.zone21.zoroto.net`.
@@ -89,7 +128,7 @@ Before `deploy.sh entra` or `deploy.sh ad`, put these files on the Ubuntu host:
 | `vault.zone21.zoroto.net` | 192.168.9.150 (Vault VIP) | Vault, port 443 (step 4) |
 | `argocd.zone21.zoroto.net` | 192.168.9.155 (gateway VIP) | Argo CD (step 5) |
 | `go-dev`, `go-uat`, `go-prod` `.zone21.zoroto.net` | 192.168.9.155 (gateway VIP) | the Go app (step 5) |
-| `grafana.zone21.zoroto.net` | 192.168.9.156 (`monitor-01`) | Grafana, and Prometheus on port 9090 (step 6) |
+| `grafana.zone21.zoroto.net` | 192.168.9.156 (`monitor-01`) | Grafana, Prometheus on port 9090, traces on 4318 (step 6) |
 | `dc-01.zone21.zoroto.net` | 192.168.9.151 | AD domain controller (step 3). Users don't need it. |
 
 Create all of them except `dc-01` on your DNS server. A wildcard covers one level only, so a new name must be directly under `zone21.zoroto.net`.
@@ -325,15 +364,16 @@ The tag only publishes the image. An environment gets it when its `newTag` is ch
 
 ```bash
 source ~/.proxmox.env
-bash scripts/deploy.sh monitoring     # creates the VM, installs both, and the collectors in the cluster
+bash scripts/deploy.sh monitoring     # creates the VM, installs everything, and the collectors in the cluster
 ```
 
 | VM ID | Name | IP | Role | vCPU | RAM | Disk | Storage |
 |---|---|---|---|---|---|---|---|
-| 10156 | monitor-01 | 192.168.9.156 | Prometheus on `:9090`, Grafana on `:443` | 2 | 4 GB | 40 GB | disk-sdb |
+| 10156 | monitor-01 | 192.168.9.156 | Prometheus on `:9090`, Tempo on `:4318`, Grafana on `:443` | 2 | 4 GB | 40 GB | disk-sdb |
 
 ```
 in the cluster: nodes, kubelets, API servers, Go app ──> Prometheus agent ──HTTPS──> Prometheus ──> Grafana   (monitor-01)
+                Go app ──OTLP──> OpenTelemetry Collector ─────────HTTPS──> Tempo ───────┘
 ```
 
 The data is on a VM of its own, so it's still there when the cluster is down or built again. The cluster has no persistent storage for it anyway. Prometheus can't reach the pods from outside, so an agent in the cluster (namespace `monitoring`) reads the metrics and sends them. If `monitor-01` is away for less than two hours, the agent sends the missing part later.
@@ -348,7 +388,7 @@ cat ~/.k8s-monitoring/prometheus-admin.password    # user admin on https://grafa
 The folder *Kubernetes* has two dashboards. They are files in `ansible/roles/monitoring_server/files/dashboards`; to change one in the browser, save it under another name.
 
 * **Kubernetes cluster**: nodes, API servers, pods with problems, the largest pods, and what can't be read.
-* **Go app**: requests, errors and response times per environment and page, CPU, memory and the running version.
+* **Go app**: requests, errors and response times per environment and page, CPU, memory and the running version, and the traces of single requests.
 
 The Go app has metrics from version 0.1.2 on, on port 9090 of the pod, which isn't public. An environment with an older version shows its pods as down there. Any other pod is read too when it has these annotations:
 
@@ -357,6 +397,20 @@ prometheus.io/scrape: "true"
 prometheus.io/port: "9090"
 prometheus.io/path: /metrics     # optional
 ```
+
+### Traces
+
+From version 0.1.3 on, the Go app sends an OpenTelemetry trace of every request, except the Kubernetes probes. The dashboard *Go app* lists the latest and the failed ones. Click a trace ID to see how long each part took: for `/secrets` that is the sign-in to Vault and the reading of the secret. When Vault fails, the app writes the trace ID to its log, so you can go from one to the other. For your own searches use *Explore* with the data source *Tempo*, for example:
+
+```
+{resource.k8s.namespace.name="go-prod" && kind=server && duration>100ms}
+```
+
+A trace contains the page, the query string, the status, the browser's user agent and the address of the caller, but no headers, bodies, tokens or secrets. Trace headers sent by visitors are ignored.
+
+Other apps in the cluster can send traces to `http://otel-collector.monitoring:4318` (OTLP over HTTP). Only this collector may write to Tempo: it has a client certificate, created in `~/.k8s-monitoring`. If Tempo is away for less than 30 minutes, the collector sends the traces later. They are kept for 7 days (`tempo_retention`).
+
+### Limits
 
 Metrics are kept for 30 days or 25 GB (`prometheus_retention_*` in `all.yml`). Not included: alerts by mail or chat, the three AD, Keycloak and Vault VMs, and etcd, the scheduler and the controller manager, which answer only on their own node.
 
@@ -370,7 +424,7 @@ ansible/     site.yml: node prep (common), kubeadm init/join + kube-vip + Calico
              ad.yml: Samba AD, Keycloak and the same RBAC; offline.yml: blocks the internet for test-ad.sh
              vault.yml: Vault, its policies and first secrets; unseal.yml: after a restart
              argocd.yml: Envoy Gateway and Argo CD
-             monitoring.yml: Prometheus and Grafana, and the agent in the cluster
+             monitoring.yml: Prometheus, Tempo and Grafana, and the agent and collector in the cluster
 argocd/      installation of Argo CD, and which apps it deploys (apps.yaml)
 argocdk8s/   the Go app: base, dev, uat, prod
 CLAUDE.md    project status and conventions for Claude Code
@@ -385,6 +439,7 @@ scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-
 * **State of Keycloak's database.** On 192.168.9.152 or .153: `sudo patronictl -c /etc/patroni/config.yml list`.
 * **An app name doesn't open.** `kubectl -n argocd get applications` shows whether Argo CD could deploy it, and `kubectl get gateway,httproute -A` whether the gateway has an address.
 * **Grafana shows no data from the cluster.** `kubectl -n monitoring logs deploy/prometheus-agent` shows whether it can send. The pods need to reach 192.168.9.156:9090. On the VM: `sudo journalctl -u prometheus -u grafana-server`.
+* **There are no traces.** `kubectl -n monitoring logs deploy/otel-collector` shows whether it can send, and `kubectl -n go-dev logs deploy/goargo` whether the app reaches it. On the VM: `sudo journalctl -u tempo`.
 * **Terraform fails with an SSH error on the disk import.** Check that `PROXMOX_VE_SSH_USERNAME`/`PROXMOX_VE_SSH_PASSWORD` are set, and that `ssh root@192.168.1.250` works from the Ubuntu host.
 * **Ansible can't reach the VMs.** The Ubuntu host (192.168.88.x) needs a route to the VM subnet. Run `ssh ansible@192.168.9.111` to test.
 * **The VIP doesn't answer.** Run `kubectl -n kube-system logs kube-vip-k8s-master-01`. The VIP must be in the same L2 segment as the masters.
@@ -395,7 +450,7 @@ scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-
 
 ## Certificate renewal
 
-Replace the two files in `~/k8s-api-tls/` before the certificate expires, then run `bash scripts/deploy.sh cert`. It checks the certificate, copies it to the masters, the domain controller, Keycloak, Vault, Grafana, Prometheus and the gateway, and restarts Samba, Keycloak and Grafana if it changed. An expired certificate stops Keycloak sign-in, Vault, the web names and the kubeconfig download; `admin.conf` keeps working.
+Replace the two files in `~/k8s-api-tls/` before the certificate expires, then run `bash scripts/deploy.sh cert`. It checks the certificate, copies it to the masters, the domain controller, Keycloak, Vault, Grafana, Prometheus, Tempo and the gateway, and restarts Samba, Keycloak, Grafana and Tempo if it changed. An expired certificate stops Keycloak sign-in, Vault, the web names and the kubeconfig download; `admin.conf` keeps working.
 
 Optional: `bash scripts/setup-cert-renewal.sh` installs `k8s-cert-renew.timer`, which does the copying every day. It doesn't issue certificates.
 
@@ -414,8 +469,7 @@ Steps 2 to 6 are built. They are ticked once they have run on Proxmox with the c
 - [ ] Step 3: on-prem sign-in with Active Directory (Samba) and Keycloak, tested with the internet blocked.
 - [ ] Step 4: Vault on the three AD and Keycloak VMs, with secrets for dev, uat and prod.
 - [ ] Step 5: Argo CD deploys the Go app to `go-dev`, `go-uat` and `go-prod`.
-- [ ] Step 6: Prometheus and Grafana monitor the cluster and the Go app.
-- [ ] Next: OpenTelemetry for tracing requests.
+- [ ] Step 6: Prometheus and Grafana monitor the cluster and the Go app, and Tempo has the traces of its requests.
 
 ## License
 
