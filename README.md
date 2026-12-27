@@ -353,7 +353,7 @@ Argo CD deploys the app from this repo, branch `main`, and keeps the cluster equ
 The image is `zorotonet/goargo` on Docker Hub. The source is `goapp/` in [aks-azure-csi-lab](https://github.com/tspenchev000/aks-azure-csi-lab), where GitHub Actions builds and pushes it for every tag `goargo-v<version>`:
 
 ```bash
-git tag goargo-v0.1.3 && git push origin goargo-v0.1.3    # in aks-azure-csi-lab, with the next free version
+git tag goargo-v0.1.4 && git push origin goargo-v0.1.4    # in aks-azure-csi-lab, with the next free version
 ```
 
 The tag only publishes the image. An environment gets it when its `newTag` is changed here. To see what each one runs: `grep newTag argocdk8s/*/kustomization.yaml`.
