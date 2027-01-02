@@ -410,6 +410,21 @@ A trace contains the page, the query string, the status, the browser's user agen
 
 Other apps in the cluster can send traces to `http://otel-collector.monitoring:4318` (OTLP over HTTP). Only this collector may write to Tempo: it has a client certificate, created in `~/.k8s-monitoring`. If Tempo is away for less than 30 minutes, the collector sends the traces later. They are kept for 7 days (`tempo_retention`).
 
+### Test load
+
+In `dev`, every page waits a random time from 1 to 1000 ms (`RESPONSE_DELAY` in `argocdk8s/dev/kustomization.yaml`, from version 0.1.4 on), so there is something to see. In a trace this is the part *random delay*. To send 1000 requests to each of the five pages, which takes about half a minute:
+
+```bash
+bash scripts/perf-test.sh
+REQUESTS=200 PARALLEL=5 PAGES="/ /about" bash scripts/perf-test.sh https://go-uat.zone21.zoroto.net
+```
+
+It prints the response times per page. Wait a minute before searching: Tempo finds new traces with a delay. The requests have their own user agent:
+
+```
+{span.user_agent.original="perf-test" && kind=server && duration>900ms}
+```
+
 ### Limits
 
 Metrics are kept for 30 days or 25 GB (`prometheus_retention_*` in `all.yml`). Not included: alerts by mail or chat, the three AD, Keycloak and Vault VMs, and etcd, the scheduler and the controller manager, which answer only on their own node.
@@ -428,7 +443,7 @@ ansible/     site.yml: node prep (common), kubeadm init/join + kube-vip + Calico
 argocd/      installation of Argo CD, and which apps it deploys (apps.yaml)
 argocdk8s/   the Go app: base, dev, uat, prod
 CLAUDE.md    project status and conventions for Claude Code
-scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-renewal.sh, renew-cert.sh, test-ad.sh,
+scripts/     setup-ubuntu.sh, deploy.sh, destroy.sh, entra-setup.sh, setup-cert-renewal.sh, renew-cert.sh, test-ad.sh, perf-test.sh,
              proxmox.env.example
 ```
 

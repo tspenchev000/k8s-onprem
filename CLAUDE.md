@@ -17,7 +17,8 @@ HA Kubernetes on Proxmox (Terraform + Ansible), with sign-in through Entra ID or
 | 5. Envoy Gateway, Argo CD, Go app in dev, uat, prod (`deploy.sh argocd`) | Tested in local containers only, with a local Git server instead of GitHub |
 | 6. Prometheus, Tempo and Grafana on `monitor-01` (`deploy.sh monitoring`) | Tested in local containers only (kind cluster, fake CA): new install, second run, certificate change, Prometheus or Tempo away for a short time |
 | Go app metrics (0.1.2) and OpenTelemetry traces (0.1.3), `metrics.go` and `tracing.go` in the other repo | Tested locally. |
-| Image `zorotonet/goargo` from GitHub Actions | Works: `goargo-v0.1.3` published (2026-12-27). `dev`, `uat` and `prod` are set to it |
+| Random delay in `dev` (0.1.4, `delay.go` in the other repo) and `scripts/perf-test.sh` | Tested locally (2027-01-02): 5000 requests, all found in Tempo up to 45 s later. Not seen on Proxmox yet |
+| Image `zorotonet/goargo` from GitHub Actions | Works: `goargo-v0.1.4` published (2027-01-02). `dev` is set to it, `uat` and `prod` to 0.1.3 |
 
 Next: the owner makes a clean install of everything on 2026-12-28, following "Clean install of everything" in the README. Ask how that went, then update this table and the README roadmap. To check there, because containers couldn't show it: the "Disk used" panels in Grafana, and a successful Vault read in a trace of `/secrets`.
 

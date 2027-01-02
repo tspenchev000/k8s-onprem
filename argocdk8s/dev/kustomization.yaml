@@ -5,12 +5,14 @@ namespace: go-dev
 resources: [../base]
 images:
   - name: zorotonet/goargo
-    newTag: "0.1.3"
+    newTag: "0.1.4"
 patches:
   - target: { kind: Deployment, name: goargo }
     patch: |
       - { op: test, path: /spec/template/spec/containers/0/env/0/name, value: GOAPP_ENV }
       - { op: replace, path: /spec/template/spec/containers/0/env/0/value, value: dev }
+      # Every page waits a random time, as test data for Grafana. From version 0.1.4 on.
+      - { op: add, path: /spec/template/spec/containers/0/env/-, value: { name: RESPONSE_DELAY, value: 1ms-1000ms } }
   - target: { kind: HTTPRoute, name: goargo }
     patch: |
       - { op: replace, path: /spec/hostnames/0, value: go-dev.zone21.zoroto.net }
